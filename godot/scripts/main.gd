@@ -16,8 +16,6 @@ var _radio_tw: Tween
 func _ready() -> void:
 	get_viewport().physics_object_picking = false
 	Engine.max_fps = 60
-	if Save.low_gfx:
-		Run.apply_low_gfx(get_viewport())
 	run = Run.new()
 	add_child(run)
 	run.ended.connect(_on_ended)
@@ -201,10 +199,28 @@ func go_menu() -> void:
 		Audio.refresh()
 		go_menu())
 	row2.add_child(mus)
+	var row3 := UI.hbox()
+	var ctl := UI.button("CONTROLS: %s" % ("TILT" if Save.tilt else "DRAG"), "normal", 20, 64)
+	ctl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ctl.pressed.connect(func():
+		Save.tilt = not Save.tilt
+		Save.save_game()
+		go_menu())
+	row3.add_child(ctl)
+	var gl := run.gfx_level()
+	var gfx := UI.button("GRAPHICS: %s" % ["LOW", "MEDIUM", "HIGH"][gl], "normal", 20, 64)
+	gfx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gfx.pressed.connect(func():
+		Save.gfx = (gl + 1) % 3
+		Save.save_game()
+		run.apply_gfx()
+		go_menu())
+	row3.add_child(gfx)
 	var story := UI.button("STORY", "normal", 20, 64)
 	story.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	story.pressed.connect(go_intro)
 	row2.add_child(story)
+	v.add_child(row3)
 	if not OS.has_feature("store"):
 		v.add_child(UI.label("Test build  |  ads: %s" % Ads.status(), 16, "body", UI.DIM))
 	if Ads.privacy_options_required():
@@ -490,19 +506,19 @@ func _build_hud() -> void:
 	# bottom buttons: FLARE left, FIRE right (steer by dragging anywhere else)
 	var flare := _round_button("FLARE", UI.GOLD)
 	flare.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	flare.offset_left = 28
-	flare.offset_top = -210
-	flare.offset_right = 28 + 170
-	flare.offset_bottom = -40
+	flare.offset_left = 30
+	flare.offset_top = -370
+	flare.offset_right = 30 + 175
+	flare.offset_bottom = -195
 	flare.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(flare)
 	hud.flare = flare
 	var fire := _round_button("FIRE", Color("#ff6a5a"))
 	fire.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	fire.offset_left = -28 - 170
-	fire.offset_top = -210
-	fire.offset_right = -28
-	fire.offset_bottom = -40
+	fire.offset_left = -30 - 175
+	fire.offset_top = -370
+	fire.offset_right = -30
+	fire.offset_bottom = -195
 	fire.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(fire)
 	hud.fire = fire
@@ -520,9 +536,9 @@ func _build_hud() -> void:
 	hud.heat_m.offset_right = -30
 	hud.heat_m.offset_top = -38
 	hud.heat_m.offset_bottom = -26
-	hud.hint = UI.label("DRAG TO STEER  |  SWIPE UP TO HOP", 22, "head", Color(1, 1, 1, 0.9))
+	hud.hint = UI.label(("TILT TO STEER" if Save.tilt else "DRAG TO STEER") + "  |  SWIPE UP TO HOP", 22, "head", Color(1, 1, 1, 0.9))
 	hud.hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	hud.hint.offset_top = -480
+	hud.hint.offset_top = -560
 	hud.hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	screen.add_child(hud.hint)
 	_pop_tw = null
@@ -540,7 +556,7 @@ func _build_hud() -> void:
 
 ## Steps of the guided first flight: steer, hop, fire, flare.
 const TUT := [
-	["lr", "SLIDE LEFT AND RIGHT TO STEER", "center"],
+	["lr", "STEER", "center"],
 	["up", "FLICK UP TO SKY HOP", "center"],
 	["down", "HOLD FIRE TO SHOOT", "fire"],
 	["down", "FLARE IS READY - TAP IT", "flare"],
@@ -572,7 +588,10 @@ func _tut_step(i: int) -> void:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tut.add_child(box)
 	var pill := UI.panel(Color(0.02, 0.03, 0.08, 0.78), Color(1, 1, 1, 0.25))
-	var l := UI.label(st[1], 26, "head", UI.TEXT)
+	var text: String = st[1]
+	if text == "STEER":
+		text = "TILT YOUR PHONE LEFT AND RIGHT" if Save.tilt else "SLIDE LEFT AND RIGHT TO STEER"
+	var l := UI.label(text, 26, "head", UI.TEXT)
 	pill.add_child(l)
 	var arrow := TutArrow.new(st[0], UI.GOLD if st[2] == "flare" else (Color("#ff6a5a") if st[2] == "fire" else UI.CYAN))
 	if st[2] == "center":
@@ -634,9 +653,9 @@ func _round_button(text: String, col: Color) -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_override("font", UI.font("head"))
 	b.add_theme_font_size_override("font_size", 26)
-	var n := UI.box(Color(0.03, 0.03, 0.08, 0.55), col, 85, 4)
+	var n := UI.box(Color(0.03, 0.03, 0.08, 0.55), col, 95, 4)
 	n.corner_detail = 12
-	var pr := UI.box(Color(col.r, col.g, col.b, 0.45), col, 85, 5)
+	var pr := UI.box(Color(col.r, col.g, col.b, 0.45), col, 95, 5)
 	pr.corner_detail = 12
 	b.add_theme_stylebox_override("normal", n)
 	b.add_theme_stylebox_override("hover", n)

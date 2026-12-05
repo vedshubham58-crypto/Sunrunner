@@ -101,6 +101,7 @@ func _ready() -> void:
 	cam.current = true
 	_make_looks()
 	set_ship(Save.ship)
+	apply_gfx()
 	_prewarm()
 
 
@@ -422,10 +423,18 @@ func _input(e: InputEvent) -> void:
 		var vh := get_viewport().get_visible_rect().size.y
 		if e.velocity.y < -vh * 1.6 and absf(e.velocity.y) > absf(e.velocity.x) * 1.4:
 			hop()
+		if Save.tilt:
+			return
 		_target_x = clampf(_target_x + e.relative.x / w * LANE * 2.6, -LANE, LANE)
 
 
 func _key_steer(delta: float) -> void:
+	if Save.tilt:
+		# tilt the phone: right edge down = fly right. Small tilts are ignored, about
+		# 25 degrees reaches the edge of the lane.
+		var ax := -Input.get_accelerometer().x
+		var k := clampf(signf(ax) * maxf(0.0, absf(ax) - 0.4) / 3.8, -1.0, 1.0)
+		_target_x = lerpf(_target_x, k * LANE, 1.0 - exp(-10.0 * delta))
 	var k := Input.get_axis("ui_left", "ui_right")
 	if k != 0.0:
 		_target_x = clampf(_target_x + k * 26.0 * delta, -LANE, LANE)
@@ -540,26 +549,39 @@ func _turntable(delta: float, high := false) -> void:
 
 var _perf_t := 0.0
 var _perf_frames := 0
+var _perf_cool := 0.0
 
 
-## Lighter settings for slow phones: lower 3D resolution, no sun shadows.
-static func apply_low_gfx(vp: Viewport) -> void:
-	vp.scaling_3d_scale = 0.7
-	for n in vp.get_tree().get_nodes_in_group("sun"):
-		n.shadow_enabled = false
+static func default_gfx() -> int:
+	return 1 if OS.has_feature("mobile") else 2
 
 
-## Watches the first seconds of the first runs; if the phone can't keep ~35 fps,
-## switches to the lighter settings for good.
+func gfx_level() -> int:
+	return Save.gfx if Save.gfx >= 0 else default_gfx()
+
+
+func apply_gfx() -> void:
+	world.apply_gfx(gfx_level())
+	cam.far = [500.0, 650.0, 900.0][gfx_level()]
+
+
+## Watches the frame rate all through every run. If the phone can't hold about
+## 45 fps for 4 seconds, graphics drop one level (and stay there).
 func _check_perf(delta: float) -> void:
-	if Save.low_gfx or _perf_t > 12.0:
+	_perf_cool -= delta
+	if gfx_level() == 0 or _perf_cool > 0.0:
 		return
 	_perf_t += delta
 	_perf_frames += 1
-	if _perf_t > 12.0 and _perf_frames / _perf_t < 35.0:
-		Save.low_gfx = true
-		Save.save_game()
-		apply_low_gfx(get_viewport())
+	if _perf_t >= 4.0:
+		var fps := _perf_frames / _perf_t
+		_perf_t = 0.0
+		_perf_frames = 0
+		if fps < 45.0:
+			Save.gfx = gfx_level() - 1
+			Save.save_game()
+			apply_gfx()
+			_perf_cool = 6.0
 
 
 func _play(delta: float) -> void:

@@ -19,7 +19,8 @@ var free_upgrade_day := "" ## last day the free (reward video) upgrade was used
 var intro_seen := false
 var runs_since_ad := 0
 var tutorial_done := false ## the guided first flight is finished
-var low_gfx := false ## set when the first run was slow on this phone
+var gfx := -1 ## graphics level 0 low, 1 medium, 2 high; -1 = not chosen yet (auto)
+var tilt := false ## steer by tilting the phone instead of dragging
 
 
 func _ready() -> void:
@@ -44,7 +45,7 @@ func load_game() -> void:
 func save_game() -> void:
 	var d := {}
 	for k in ["shards", "total", "best", "runs", "ship", "owned", "upgrades", "worlds_done", "world",
-			"sound", "music", "no_ads", "free_upgrade_day", "intro_seen", "runs_since_ad", "low_gfx", "tutorial_done"]:
+			"sound", "music", "no_ads", "free_upgrade_day", "intro_seen", "runs_since_ad", "gfx", "tilt", "tutorial_done"]:
 		d[k] = get(k)
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	if f:

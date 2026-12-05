@@ -6,7 +6,7 @@ extends Node3D
 const CHUNK := 120.0       # metres of ground per chunk (along -z)
 const HALF_W := 260.0      # ground half-width
 const PATH := 20.0         # flat flying lane half-width
-const AHEAD := 5           # chunks kept ahead of the craft
+var AHEAD := 5             # chunks kept ahead of the craft (fewer on low graphics)
 
 ## Look of each world. Only Coral Dunes ships in the first download; the others
 ## are added as downloadable packs later (see README).
@@ -93,7 +93,6 @@ func _make_env() -> void:
 	_sun.directional_shadow_max_distance = 70.0
 	_sun.shadow_bias = 0.05
 	_sun.add_to_group("sun")
-	_sun.shadow_enabled = not Save.low_gfx
 	add_child(_sun)
 	var fill := DirectionalLight3D.new()
 	fill.light_color = Color("#7f9cff")
@@ -268,6 +267,7 @@ func _ground_from(arr: Array) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = m
 	mi.material_override = _ground_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
 
@@ -397,7 +397,6 @@ func crystals(parent: Node3D, x: float, z: float, s := 1.0) -> void:
 	mi.rotation.y = _rng.randf() * TAU
 	mi.scale = Vector3.ONE * s
 	parent.add_child(mi)
-	Geo.glow_sprite(mi, Color(biome.crystal), 9.0, Vector3(0, 3.0, 0)).modulate.a = 0.35
 
 
 func monolith(parent: Node3D, x: float, z: float, h := 16.0, tilt := 0.0) -> Node3D:
@@ -488,6 +487,18 @@ func _exit_tree() -> void:
 	for ci in _tasks.keys():
 		WorkerThreadPool.wait_for_task_completion(_tasks[ci][0])
 	_tasks.clear()
+
+
+## Graphics level: 0 low, 1 medium, 2 high (render size, shadows, glow, view distance).
+func apply_gfx(level: int) -> void:
+	var vp := get_viewport()
+	vp.scaling_3d_scale = [0.6, 0.72, 0.85][level]
+	_sun.shadow_enabled = level >= 1
+	_sun.directional_shadow_max_distance = 45.0 if level == 1 else 70.0
+	_env.glow_enabled = level >= 1
+	for i in 7:
+		_env.set_glow_level(i, 1.0 if level >= 1 and (i == 2 or i == 3 or (level == 2 and i == 4)) else 0.0)
+	AHEAD = 3 if level == 0 else (4 if level == 1 else 5)
 
 
 func follow_sun(target: Vector3) -> void:
