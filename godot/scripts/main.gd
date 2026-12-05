@@ -15,6 +15,9 @@ var _radio_tw: Tween
 
 func _ready() -> void:
 	get_viewport().physics_object_picking = false
+	Engine.max_fps = 60
+	if Save.low_gfx:
+		Run.apply_low_gfx(get_viewport())
 	run = Run.new()
 	add_child(run)
 	run.ended.connect(_on_ended)
@@ -398,7 +401,7 @@ func go_worlds() -> void:
 # ------------------------------------------------------------------ the run
 
 func start_run(test := false, ship := "") -> void:
-	Ads.hide_banner()
+	Ads.show_banner(true)  # small banner along the top edge while flying (over the sky, away from the buttons)
 	if ship != "" and ship != Save.ship:
 		_restore_ship = Save.ship
 		run.set_ship(ship)
@@ -417,7 +420,7 @@ func _build_hud() -> void:
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	for k in ["left", "right"]:
 		top.add_theme_constant_override("margin_" + k, 24)
-	top.add_theme_constant_override("margin_top", 40)
+	top.add_theme_constant_override("margin_top", 40 if Save.no_ads else _banner_room())
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(top)
 	var tv := UI.vbox(8)
@@ -462,12 +465,12 @@ func _build_hud() -> void:
 	hud.pop.add_theme_constant_override("outline_size", 8)
 	screen.add_child(hud.pop)
 	hud.pop.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	hud.pop.offset_top = 470
+	hud.pop.offset_top = 470 + (0 if Save.no_ads else _banner_room() - 40)
 	hud.pop.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	# radio line from Captain Ora
 	var rp := UI.panel(Color(0.02, 0.05, 0.08, 0.8), Color(0.56, 0.97, 1.0, 0.6))
 	rp.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	rp.offset_top = 230
+	rp.offset_top = 230 + (0 if Save.no_ads else _banner_room() - 40)
 	rp.custom_minimum_size.x = 620
 	rp.offset_left = -310
 	rp.offset_right = 310
@@ -517,12 +520,111 @@ func _build_hud() -> void:
 	hud.heat_m.offset_right = -30
 	hud.heat_m.offset_top = -38
 	hud.heat_m.offset_bottom = -26
-	hud.hint = UI.label("DRAG ANYWHERE TO STEER", 24, "head", Color(1, 1, 1, 0.85))
+	hud.hint = UI.label("DRAG TO STEER  |  SWIPE UP TO HOP", 22, "head", Color(1, 1, 1, 0.9))
 	hud.hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	hud.hint.offset_top = -480
 	hud.hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	screen.add_child(hud.hint)
 	_pop_tw = null
+	# guided first flight
+	var tut := Control.new()
+	tut.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tut.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.add_child(tut)
+	hud.tut = tut
+	hud.tut_step = -1
+	if run.tutorial:
+		hud.hint.visible = false
+		_tut_step(0)
+
+
+## Steps of the guided first flight: steer, hop, fire, flare.
+const TUT := [
+	["lr", "SLIDE LEFT AND RIGHT TO STEER", "center"],
+	["up", "FLICK UP TO SKY HOP", "center"],
+	["down", "HOLD FIRE TO SHOOT", "fire"],
+	["down", "FLARE IS READY - TAP IT", "flare"],
+]
+var _tut_min_x := 0.0
+var _tut_max_x := 0.0
+
+
+func _tut_step(i: int) -> void:
+	var tut: Control = hud.tut
+	for c in tut.get_children():
+		c.queue_free()
+	hud.tut_step = i
+	if i >= TUT.size():
+		var done := UI.label("YOU'RE READY, SUNRUNNER!", 30, "title", UI.GOLD)
+		done.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		done.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		done.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+		done.add_theme_constant_override("outline_size", 8)
+		tut.add_child(done)
+		Audio.play("gate", -8.0)
+		run.end_tutorial()
+		get_tree().create_timer(2.0).timeout.connect(func(): if is_instance_valid(done): done.queue_free())
+		return
+	var st: Array = TUT[i]
+	if st[0] == "down" and st[2] == "flare":
+		run.flare = 1.0
+	var box := UI.vbox(6)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tut.add_child(box)
+	var pill := UI.panel(Color(0.02, 0.03, 0.08, 0.78), Color(1, 1, 1, 0.25))
+	var l := UI.label(st[1], 26, "head", UI.TEXT)
+	pill.add_child(l)
+	var arrow := TutArrow.new(st[0], UI.GOLD if st[2] == "flare" else (Color("#ff6a5a") if st[2] == "fire" else UI.CYAN))
+	if st[2] == "center":
+		box.add_child(pill)
+		box.add_child(arrow)
+		box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		box.grow_vertical = Control.GROW_DIRECTION_BOTH
+		box.position.y += 120
+	else:
+		var b: Control = hud[st[2]]
+		l.add_theme_font_size_override("font_size", 22)
+		box.add_child(pill)
+		var r := b.get_global_rect()
+		var w := 400.0
+		var x := clampf(r.get_center().x - w / 2.0, 10, get_viewport().get_visible_rect().size.x - w - 10)
+		box.size = Vector2(w, 0)
+		box.position = Vector2(x, r.position.y - 210)
+		# chevrons right above the button
+		arrow.custom_minimum_size = Vector2(120, 110)
+		arrow.size = arrow.custom_minimum_size
+		arrow.position = Vector2(r.get_center().x - 60, r.position.y - 125)
+		tut.add_child(arrow)
+	_tut_min_x = 0.0
+	_tut_max_x = 0.0
+
+
+func _tut_update() -> void:
+	if not run.tutorial or hud.tut_step < 0:
+		return
+	match hud.tut_step:
+		0:
+			_tut_min_x = minf(_tut_min_x, run._target_x)
+			_tut_max_x = maxf(_tut_max_x, run._target_x)
+			if _tut_min_x < -4.0 and _tut_max_x > 4.0:
+				_tut_step(1)
+		1:
+			if run.hops > 0:
+				_tut_step(2)
+		2:
+			if run.shots_fired >= 6:
+				_tut_step(3)
+		3:
+			if run.flares_used > 0:
+				_tut_step(4)
+
+
+## Screen units to leave free at the top for a 50 dp banner (plus a gap).
+func _banner_room() -> int:
+	var px := 50.0 * DisplayServer.screen_get_scale() if OS.get_name() != "Android" else 50.0 * DisplayServer.screen_get_dpi() / 160.0
+	var k := get_viewport().get_visible_rect().size.y / float(DisplayServer.window_get_size().y)
+	return int(px * k) + 50
 
 
 func _round_button(text: String, col: Color) -> Button:
@@ -569,7 +671,8 @@ func _process(_delta: float) -> void:
 		hud.tint.color = Color(1, 0.75, 0.2, 0.07)
 	else:
 		hud.tint.color = Color(1, 0, 0.1, 0.12 if run.drained else (0.1 if blink else 0.0))
-	hud.hint.visible = run.dist < 90
+	hud.hint.visible = run.dist < 90 and Save.tutorial_done and run.base_d == 0.0
+	_tut_update()
 	run.steer_block = [hud.flare.get_global_rect().grow(16), hud.fire.get_global_rect().grow(16), hud.pause.get_global_rect()]
 
 

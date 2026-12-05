@@ -72,6 +72,16 @@ var _bolts: Array = []
 var _rng := RandomNumberGenerator.new()
 var _thrusters: Array = []
 var _flare_glow: Sprite3D
+var tutorial := false      # guided first flight: no sunset, no obstacles
+var shots_fired := 0
+var base_d := 0.0           # where the real run began (after the guided flight)
+var hops := 0
+var flares_used := 0
+var _hop_t := -1.0          # seconds into a Sky Hop (-1 = not hopping)
+var _hop_cd := 0.0
+var hop_y := 0.0            # how high above the flying line the craft is now
+const HOP_TIME := 1.1
+const HOP_HEIGHT := 9.0
 var _flare_fx: CPUParticles3D
 var _goal := 3000.0
 
@@ -91,6 +101,32 @@ func _ready() -> void:
 	cam.current = true
 	_make_looks()
 	set_ship(Save.ship)
+	_prewarm()
+
+
+## Draws every effect once, out of sight, so their shaders are compiled at load
+## and not in the middle of a flight (that is what makes a first explosion hitch).
+func _prewarm() -> void:
+	var p := Vector3(0, FLY_Y, 6.0)  # just behind the menu camera's view
+	_burst(p, Color("#ff8a3a"), 4)
+	var ring := MeshInstance3D.new()
+	ring.mesh = Geo.torus(1.6, 0.08, 32)
+	var rm := Geo.unshaded(Color("#ffcf6a"), 2.0)
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring.material_override = rm
+	ring.position = p
+	add_child(ring)
+	for k in [_m.shard, _m.prism, _m.beam, _m.drone, _m.eye, _m.gate, _m.post_light]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = Geo.box(0.1, 0.1, 0.1)
+		mi.material_override = k
+		mi.position = p
+		add_child(mi)
+		get_tree().create_timer(0.5).timeout.connect(mi.queue_free)
+	_flare_fx.emitting = true
+	get_tree().create_timer(0.5).timeout.connect(func():
+		ring.queue_free()
+		_flare_fx.emitting = false)
 
 
 # ------------------------------------------------------------------ looks
@@ -309,11 +345,20 @@ func start(test := false) -> void:
 	_radio_done = {}
 	_low_warned = false
 	_invuln = 1.0
+	_hop_t = -1.0
+	_hop_cd = 0.0
+	hop_y = 0.0
+	shots_fired = 0
+	hops = 0
+	flares_used = 0
+	tutorial = not Save.tutorial_done
+	base_d = 0.0
 	world.clear()
 	world.set_sun(1.0)
 	craft.visible = true
 	craft.position = Vector3(0, FLY_Y, 0)
-	_say("start", "ORA: Sunrunner, the light is fading over Haven. Fly west, catch every shard, and don't stop.")
+	if not tutorial:
+		_say("start", "ORA: Sunrunner, the light is fading over Haven. Fly west, catch every shard, and don't stop.")
 
 
 func show_mode(m: String) -> void:
@@ -373,6 +418,10 @@ func _input(e: InputEvent) -> void:
 			_steer_index = -1
 	elif e is InputEventScreenDrag and e.index == _steer_index:
 		var w := get_viewport().get_visible_rect().size.x
+		# a quick flick upwards = Sky Hop
+		var vh := get_viewport().get_visible_rect().size.y
+		if e.velocity.y < -vh * 1.6 and absf(e.velocity.y) > absf(e.velocity.x) * 1.4:
+			hop()
 		_target_x = clampf(_target_x + e.relative.x / w * LANE * 2.6, -LANE, LANE)
 
 
@@ -384,12 +433,40 @@ func _key_steer(delta: float) -> void:
 		fire_held = true
 	if Input.is_key_pressed(KEY_F):
 		use_flare()
+	if Input.is_key_pressed(KEY_UP):
+		hop()
+
+
+## Swipe up: the craft hops over Prism Barriers and Gloam drones (not the tall rocks).
+func hop() -> bool:
+	if state != "play" or _hop_t >= 0.0 or _hop_cd > 0.0:
+		return false
+	_hop_t = 0.0
+	_hop_cd = 2.0
+	hops += 1
+	Audio.play("skim", -2.0, 0.7)
+	popup.emit("SKY HOP", Color("#8ff8ff"))
+	return true
+
+
+## The guided first flight is over: obstacles and the sunset start from here.
+func end_tutorial() -> void:
+	if not tutorial:
+		return
+	tutorial = false
+	base_d = dist
+	_next_row = dist + 120.0
+	_next_beam = dist + 260.0
+	Save.tutorial_done = true
+	Save.save_game()
+	_say("start", "ORA: Nice flying, Sunrunner. Now the sun starts to sink. Catch every shard and don't stop.")
 
 
 func use_flare() -> bool:
 	if state != "play" or flare < 1.0 or flare_t > 0.0:
 		return false
 	flare = 0.0
+	flares_used += 1
 	flare_t = Rules.FLARE_TIME
 	sun = minf(1.0, sun + 0.04)
 	Audio.play("flare")
@@ -461,7 +538,33 @@ func _turntable(delta: float, high := false) -> void:
 	world.follow_sun(craft.position)
 
 
+var _perf_t := 0.0
+var _perf_frames := 0
+
+
+## Lighter settings for slow phones: lower 3D resolution, no sun shadows.
+static func apply_low_gfx(vp: Viewport) -> void:
+	vp.scaling_3d_scale = 0.7
+	for n in vp.get_tree().get_nodes_in_group("sun"):
+		n.shadow_enabled = false
+
+
+## Watches the first seconds of the first runs; if the phone can't keep ~35 fps,
+## switches to the lighter settings for good.
+func _check_perf(delta: float) -> void:
+	if Save.low_gfx or _perf_t > 12.0:
+		return
+	_perf_t += delta
+	_perf_frames += 1
+	if _perf_t > 12.0 and _perf_frames / _perf_t < 35.0:
+		Save.low_gfx = true
+		Save.save_game()
+		apply_low_gfx(get_viewport())
+
+
 func _play(delta: float) -> void:
+	if _t > 3.0:
+		_check_perf(delta)
 	# speed and position
 	speed = Rules.speed(stats[0], dist)
 	in_beam = false
@@ -476,11 +579,21 @@ func _play(delta: float) -> void:
 	var nx := lerpf(_x, _target_x, 1.0 - exp(-follow * delta))
 	_vx = (nx - _x) / delta
 	_x = nx
-	craft.position = Vector3(_x, FLY_Y + sin(_t * 2.0) * 0.12, _z)
-	_body().rotation = Vector3(0.0, -clampf(_vx * 0.012, -0.25, 0.25), -clampf(_vx * 0.035, -0.9, 0.9))
+	_hop_cd = maxf(0.0, _hop_cd - delta)
+	var pitch := 0.0
+	if _hop_t >= 0.0:
+		_hop_t += delta
+		var k := _hop_t / HOP_TIME
+		hop_y = sin(PI * clampf(k, 0.0, 1.0)) * HOP_HEIGHT
+		pitch = cos(PI * clampf(k, 0.0, 1.0)) * 0.35
+		if k >= 1.0:
+			_hop_t = -1.0
+			hop_y = 0.0
+	craft.position = Vector3(_x, FLY_Y + hop_y + sin(_t * 2.0) * 0.12, _z)
+	_body().rotation = Vector3(pitch, -clampf(_vx * 0.012, -0.25, 0.25), -clampf(_vx * 0.035, -0.9, 0.9))
 
 	# sunlight
-	if flare_t <= 0.0:
+	if flare_t <= 0.0 and not tutorial:
 		sun -= Rules.drain(stats[2], dist) * delta
 	drained = false
 	if in_beam:
@@ -513,12 +626,15 @@ func _play(delta: float) -> void:
 		_say("low", "ORA: The sun is touching the dunes! Grab shards, now!")
 	if sun > 0.3:
 		_low_warned = false
-	if dist > 1000 and not _radio_done.has("k1"):
+	var rd := dist - base_d
+	if tutorial:
+		pass
+	elif rd > 1000 and not _radio_done.has("k1"):
 		_say("k1", "ORA: Good flying. The Makers' Dawn Gate is out there at %d m." % int(_goal))
-	if dist > 500 and not _radio_done.has("drone"):
+	if not tutorial and rd > 500 and not _radio_done.has("drone"):
 		_say("drone", "ORA: Gloam drones ahead. They drink sunlight. Hold FIRE to shoot them down.")
-	if dist > 200 and not _radio_done.has("prism"):
-		_say("prism", "ORA: Prism Barriers! Fly through the gap, or charge FLARE in the golden lanes and smash through.")
+	if not tutorial and rd > 200 and not _radio_done.has("prism"):
+		_say("prism", "ORA: Prism Barriers! Fly through the gap, swipe up to hop over, or charge FLARE in the golden lanes and smash through.")
 	world.set_sun(sun)
 	world.stream(_z)
 	world.follow_sun(craft.position)
@@ -531,13 +647,13 @@ func _play(delta: float) -> void:
 
 func _camera(delta: float) -> void:
 	var sp := speed * (1.45 if flare_t > 0.0 else 1.0)
-	var target := Vector3(_x * 0.82, FLY_Y + 4.6, _z + 11.5)
+	var target := Vector3(_x * 0.82, FLY_Y + 4.6 + hop_y * 0.6, _z + 11.5)
 	var shake := Vector3.ZERO
 	if _shake > 0.0:
 		_shake = maxf(0.0, _shake - delta * 1.6)
 		shake = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.5
 	cam.fov = lerpf(cam.fov, 62.0 + clampf((sp - 45.0) * 0.25, 0.0, 16.0), 1.0 - exp(-3.0 * delta))
-	cam.look_at_from_position(target + shake, Vector3(_x * 0.9, FLY_Y + 0.2, _z - 26.0))
+	cam.look_at_from_position(target + shake, Vector3(_x * 0.9, FLY_Y + 0.2 + hop_y * 0.5, _z - 26.0))
 	cam.rotation.z = -clampf(_vx * 0.004, -0.1, 0.1)
 
 
@@ -558,7 +674,7 @@ func _say(key: String, text: String) -> void:
 func _spawn() -> void:
 	while _next_row < dist + VIEW:
 		var d := _next_row
-		var diff := clampf(d / 4000.0, 0.0, 1.0)
+		var diff := clampf((d - base_d) / 4000.0, 0.0, 1.0)
 		# the safe corridor wanders across the lane
 		_safe_x = clampf(_safe_x + _rng.randf_range(-7.0, 7.0), -LANE + 3.0, LANE - 3.0)
 		if d >= next_gate - 60.0 and d < next_gate + 40.0:
@@ -570,9 +686,13 @@ func _spawn() -> void:
 			_add_beam(d)
 			_next_beam = d + _rng.randf_range(380.0, 520.0)
 		var roll := _rng.randf()
-		if d > 220.0 and roll < 0.2 + diff * 0.12:
+		if tutorial:
+			_add_shard_line(d)
+			_next_row += 30.0
+			continue
+		if d - base_d > 220.0 and roll < 0.2 + diff * 0.12:
 			_add_barrier(d, diff)
-		elif d > 480.0 and roll < 0.38 + diff * 0.12:
+		elif d - base_d > 480.0 and roll < 0.38 + diff * 0.12:
 			_add_drones(d, diff)
 			_add_obstacles(d, diff, 1)
 		else:
@@ -755,7 +875,7 @@ func _update_objs(delta: float) -> void:
 		match o.kind:
 			"shard":
 				o.node.rotation.y += delta * 3.0
-				if absf(dz) < o.r and absf(o.x - _x) < o.r:
+				if absf(dz) < o.r and absf(o.x - _x) < o.r and hop_y < 3.0:
 					_collect(o)
 			"rock":
 				if absf(dz) < o.r * 0.8 + 0.6:
@@ -769,7 +889,10 @@ func _update_objs(delta: float) -> void:
 			"barrier":
 				if dz < 0.6 and not o.passed:
 					o.passed = true
-					if absf(_x - o.x) > o.gap / 2.0 - HALF_W * 0.7:
+					if hop_y > 6.0:
+						run_shards += 2
+						popup.emit("OVER THE TOP  +2", Color("#8ff8ff"))
+					elif absf(_x - o.x) > o.gap / 2.0 - HALF_W * 0.7:
 						if flare_t > 0.0:
 							_smash(o)
 						else:
@@ -786,7 +909,7 @@ func _update_objs(delta: float) -> void:
 					drained = true
 					if flare_t <= 0.0:
 						sun -= 0.035 * delta
-				if absf(dz) < 1.6 and absf(o.x - _x) < o.r + HALF_W * 0.7:
+				if absf(dz) < 1.6 and absf(o.x - _x) < o.r + HALF_W * 0.7 and hop_y < 3.0:
 					if flare_t > 0.0:
 						_kill_drone(o)
 					else:
@@ -893,6 +1016,7 @@ func _shoot() -> void:
 		guns = [Vector3(0, 0, -2)]
 	var p: Vector3 = _body().global_transform * (guns[_gun_i % guns.size()] as Vector3)
 	_gun_i += 1
+	shots_fired += 1
 	_fire_cd = 0.1
 	heat += 0.06
 	if heat >= 1.0:

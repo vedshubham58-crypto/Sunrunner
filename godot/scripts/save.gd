@@ -18,6 +18,8 @@ var no_ads := false
 var free_upgrade_day := "" ## last day the free (reward video) upgrade was used
 var intro_seen := false
 var runs_since_ad := 0
+var tutorial_done := false ## the guided first flight is finished
+var low_gfx := false ## set when the first run was slow on this phone
 
 
 func _ready() -> void:
@@ -42,7 +44,7 @@ func load_game() -> void:
 func save_game() -> void:
 	var d := {}
 	for k in ["shards", "total", "best", "runs", "ship", "owned", "upgrades", "worlds_done", "world",
-			"sound", "music", "no_ads", "free_upgrade_day", "intro_seen", "runs_since_ad"]:
+			"sound", "music", "no_ads", "free_upgrade_day", "intro_seen", "runs_since_ad", "low_gfx", "tutorial_done"]:
 		d[k] = get(k)
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	if f:
@@ -110,3 +112,4 @@ func reset() -> void:
 	world = "dunes"
 	free_upgrade_day = ""
 	intro_seen = false
+	tutorial_done = false

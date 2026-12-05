@@ -18,7 +18,7 @@ func _ready() -> void:
 		return
 	run.start()
 	run.flare = 1.0
-	var shots := [130, 205, 215]
+	var shots := [158, 215]
 	var frames := 220
 	if which == "quick":
 		shots = [90]
@@ -26,6 +26,8 @@ func _ready() -> void:
 	for f in frames:
 		# simple autopilot: steer towards the nearest shard / away from rocks
 		run.fire_held = f > 110
+		if f == 150:
+			run.hop()
 		if f == 200:
 			run.use_flare()
 		var best_x := run._safe_x

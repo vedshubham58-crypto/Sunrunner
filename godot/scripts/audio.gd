@@ -74,8 +74,12 @@ func refresh() -> void:
 
 
 ## Quiet while an ad plays.
+## Also stops drawing the game while an ad is on screen, so the phone isn't running
+## the 3D world and the ad at the same time (heat and memory on low-end phones).
 func duck(on: bool) -> void:
 	_duck = on
+	RenderingServer.render_loop_enabled = not on
+	Engine.max_fps = 10 if on else 60
 	_music.stream_paused = on
 	if on:
 		_engine.stop()

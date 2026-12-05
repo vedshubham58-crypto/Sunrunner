@@ -29,6 +29,24 @@ func _ready() -> void:
 	await _wait(20)
 	await _shot("worlds")
 	main.start_run()
+	await _wait(40)
+	await _shot("tut0")
+	for x in [-6.0, 6.0]:
+		main.run._target_x = x
+		await _wait(5)
+	await _wait(5)
+	await _shot("tut1")
+	main.run.hop()
+	await _wait(20)
+	await _shot("tut2")
+	main.run.fire_held = true
+	await _wait(25)
+	main.run.fire_held = false
+	await _wait(5)
+	await _shot("tut3")
+	main.run.use_flare()
+	await _wait(10)
+	await _shot("tut4")
 	main.run.flare = 1.0
 	for f in 150:
 		main.run._target_x = lerpf(main.run._target_x, main.run._safe_x, 0.05)
