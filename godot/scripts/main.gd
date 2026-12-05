@@ -457,7 +457,7 @@ func _build_hud() -> void:
 	hud.pop.add_theme_constant_override("outline_size", 8)
 	screen.add_child(hud.pop)
 	hud.pop.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	hud.pop.offset_top = 330
+	hud.pop.offset_top = 470
 	hud.pop.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	# radio line from Captain Ora
 	var rp := UI.panel(Color(0.02, 0.05, 0.08, 0.8), Color(0.56, 0.97, 1.0, 0.6))
