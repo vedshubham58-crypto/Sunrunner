@@ -72,6 +72,7 @@ var _bolts: Array = []
 var _rng := RandomNumberGenerator.new()
 var _thrusters: Array = []
 var _flare_glow: Sprite3D
+var _flare_fx: CPUParticles3D
 var _goal := 3000.0
 
 # shared looks
@@ -245,8 +246,25 @@ func set_ship(id: String) -> void:
 	for c in body.get_children():
 		if c is Sprite3D:
 			_thrusters.append(c)
-	_flare_glow = Geo.glow_sprite(craft, Color("#ffcf6a"), 9.0, Vector3(0, 0, 0.6))
+	_flare_glow = Geo.glow_sprite(craft, Color("#ffcf6a"), 6.0, Vector3(0, 0, 0.6))
 	_flare_glow.visible = false
+	# golden sparks streaming behind the craft during a Flare Dash
+	_flare_fx = CPUParticles3D.new()
+	_flare_fx.emitting = false
+	_flare_fx.amount = 40
+	_flare_fx.lifetime = 0.35
+	_flare_fx.local_coords = true
+	_flare_fx.direction = Vector3(0, 0, 1)
+	_flare_fx.spread = 12
+	_flare_fx.initial_velocity_min = 8
+	_flare_fx.initial_velocity_max = 14
+	_flare_fx.gravity = Vector3.ZERO
+	_flare_fx.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	_flare_fx.emission_sphere_radius = 0.9
+	_flare_fx.mesh = Geo.box(0.07, 0.07, 0.9)
+	_flare_fx.material_override = Geo.unshaded(Color("#ffc24a"), 4.0)
+	_flare_fx.position = Vector3(0, 0, 1.0)
+	craft.add_child(_flare_fx)
 	craft.position = Vector3(_x, FLY_Y, _z)
 
 
@@ -269,7 +287,7 @@ func start(test := false) -> void:
 	_target_x = 0.0
 	sun = 1.0
 	run_shards = 0
-	flare = 0.0
+	flare = 0.5
 	flare_t = 0.0
 	heat = 0.0
 	overheated = false
@@ -303,6 +321,7 @@ func show_mode(m: String) -> void:
 	state = "idle"
 	craft.visible = true
 	_flare_glow.visible = false
+	_flare_fx.emitting = false
 	Audio.engine(0)
 	clear_lane()
 	world.set_sun(0.85 if m == "menu" else 0.95)
@@ -376,6 +395,20 @@ func use_flare() -> bool:
 	Audio.play("flare")
 	popup.emit("FLARE DASH", Color("#ffd27a"))
 	_shake = 0.5
+	# shock ring that grows out from the craft
+	var ring := MeshInstance3D.new()
+	ring.mesh = Geo.torus(1.6, 0.08, 32)
+	var rm := Geo.unshaded(Color("#ffcf6a"), 2.0)
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring.material_override = rm
+	ring.rotation.x = PI / 2
+	craft.add_child(ring)
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(ring, "scale", Vector3.ONE * 3.5, 0.5)
+	tw.tween_property(rm, "albedo_color:a", 0.0, 0.5)
+	tw.chain().tween_callback(ring.queue_free)
+	_flare_fx.emitting = true
 	return true
 
 
@@ -455,6 +488,9 @@ func _play(delta: float) -> void:
 		flare = minf(1.0, flare + Rules.flare_rate(ship_id) * delta)
 	flare_t = maxf(0.0, flare_t - delta)
 	_flare_glow.visible = flare_t > 0.0
+	_flare_glow.modulate.a = 0.45 + 0.15 * sin(_t * 30.0)
+	if flare_t <= 0.0 and _flare_fx.emitting:
+		_flare_fx.emitting = false
 	_invuln = maxf(0.0, _invuln - delta)
 	_combo_t -= delta
 	if _combo_t <= 0.0:
@@ -766,7 +802,7 @@ func _collect(o: Dictionary) -> void:
 	_remove(o)
 	run_shards += 1
 	sun = minf(1.0, sun + Rules.SHARD_SUN * (1.0 + stats[2] * 0.05))
-	flare = minf(1.0, flare + 0.025 * (2.0 if ship_id == "wraith" else 1.0))
+	flare = minf(1.0, flare + 0.04 * (2.0 if ship_id == "wraith" else 1.0))
 	Audio.play("shard", -6.0, 1.0 + minf(combo, 8) * 0.03)
 
 
@@ -857,38 +893,57 @@ func _shoot() -> void:
 		guns = [Vector3(0, 0, -2)]
 	var p: Vector3 = _body().global_transform * (guns[_gun_i % guns.size()] as Vector3)
 	_gun_i += 1
-	_fire_cd = 0.11
-	heat += 0.065
+	_fire_cd = 0.1
+	heat += 0.06
 	if heat >= 1.0:
 		heat = 1.0
 		overheated = true
+	if not _m.has("bolt"):
+		var col := Color(_body().get_meta("glow", Color("#8ff8ff")))
+		_m.bolt = Geo.unshaded(col.lerp(Color.WHITE, 0.3), 6.0)
+		_m.bolt_mesh = Geo.box(0.28, 0.28, 4.5)
+		_m.bolt_col = col
 	var b := MeshInstance3D.new()
-	b.mesh = Geo.box(0.12, 0.12, 2.2)
-	b.material_override = Geo.unshaded(Color(_body().get_meta("glow", Color("#8ff8ff"))), 4.0)
-	b.position = p
+	b.mesh = _m.bolt_mesh
+	b.material_override = _m.bolt
+	b.position = p + Vector3(0, 0, -2.0)
 	add_child(b)
-	_bolts.append({"node": b, "life": 1.4})
-	Audio.play("laser", -12.0, randf_range(0.95, 1.05))
+	var g := Geo.glow_sprite(b, _m.bolt_col, 2.4, Vector3.ZERO)
+	g.modulate.a = 0.9
+	# muzzle flash
+	var mf := Geo.glow_sprite(self, _m.bolt_col, 3.0, p)
+	get_tree().create_timer(0.06).timeout.connect(mf.queue_free)
+	_bolts.append({"node": b, "life": 1.1})
+	Audio.play("laser", -9.0, randf_range(0.95, 1.05))
 
 
 func _move_bolts(delta: float) -> void:
 	for b in _bolts.duplicate():
 		var n: MeshInstance3D = b.node
-		var step := 230.0 * delta
+		# bolts fly 120 m/s faster than the craft, so you can see them go
+		var step := (speed + 120.0) * delta
 		var from := n.position
 		n.position.z -= step
-		n.position.x += (_x - n.position.x) * 0.0
 		b.life -= delta
 		var hit := false
+		var fz := -from.z
 		for o in _objs:
-			if o.kind != "drone":
+			if o.kind != "drone" and o.kind != "rock":
 				continue
-			var c: Vector3 = o.node.position
-			if absf(c.x - from.x) < 2.0 and c.z < from.z + 1.0 and c.z > from.z - step - 1.0:
-				o.hp -= 1
-				_burst(Vector3(from.x, from.y, c.z + 1.0), Color("#ffd27a"), 6)
-				if o.hp <= 0:
-					_kill_drone(o)
+			var ox: float = o.x
+			var oz: float = o.z
+			if o.kind == "drone":
+				ox = o.node.position.x
+				oz = -o.node.position.z
+			var rad: float = 2.0 if o.kind == "drone" else o.r
+			if absf(ox - from.x) < rad and oz > fz - 1.0 and oz < fz + step + 1.0:
+				if o.kind == "drone":
+					o.hp -= 1
+					_burst(Vector3(from.x, from.y, -oz + 1.0), Color("#ffd27a"), 8)
+					if o.hp <= 0:
+						_kill_drone(o)
+				else:
+					_burst(Vector3(from.x, from.y, -oz + o.r), Color("#ffb070"), 5)
 				hit = true
 				break
 		if hit or b.life <= 0.0:

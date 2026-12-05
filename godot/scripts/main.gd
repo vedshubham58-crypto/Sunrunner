@@ -491,7 +491,7 @@ func _build_hud() -> void:
 	flare.offset_top = -210
 	flare.offset_right = 28 + 170
 	flare.offset_bottom = -40
-	flare.button_down.connect(func(): run.use_flare())
+	flare.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(flare)
 	hud.flare = flare
 	var fire := _round_button("FIRE", Color("#ff6a5a"))
@@ -500,8 +500,7 @@ func _build_hud() -> void:
 	fire.offset_top = -210
 	fire.offset_right = -28
 	fire.offset_bottom = -40
-	fire.button_down.connect(func(): run.fire_held = true)
-	fire.button_up.connect(func(): run.fire_held = false)
+	fire.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(fire)
 	hud.fire = fire
 	hud.flare_m = UI.meter(UI.GOLD, 10)
@@ -529,6 +528,7 @@ func _build_hud() -> void:
 func _round_button(text: String, col: Color) -> Button:
 	var b := Button.new()
 	b.text = text
+	b.toggle_mode = true
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_override("font", UI.font("head"))
 	b.add_theme_font_size_override("font_size", 26)
@@ -539,6 +539,7 @@ func _round_button(text: String, col: Color) -> Button:
 	b.add_theme_stylebox_override("normal", n)
 	b.add_theme_stylebox_override("hover", n)
 	b.add_theme_stylebox_override("pressed", pr)
+	b.add_theme_stylebox_override("hover_pressed", pr)
 	b.add_theme_stylebox_override("disabled", n)
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
@@ -563,12 +564,39 @@ func _process(_delta: float) -> void:
 	hud.flare.modulate = Color(1.3, 1.2, 1.0) if run.flare >= 1.0 and int(Time.get_ticks_msec() / 300) % 2 == 0 else (Color.WHITE if run.flare >= 1.0 or run.flare_t > 0.0 else Color(1, 1, 1, 0.55))
 	hud.heat_m.value = run.heat
 	hud.fire.text = "HOT" if run.overheated else "FIRE"
-	hud.tint.color.a = 0.12 if run.drained else (0.1 if blink else 0.0)
+	hud.flare.text = "FLARE!" if run.flare >= 1.0 else "FLARE"
+	if run.flare_t > 0.0:
+		hud.tint.color = Color(1, 0.75, 0.2, 0.07)
+	else:
+		hud.tint.color = Color(1, 0, 0.1, 0.12 if run.drained else (0.1 if blink else 0.0))
 	hud.hint.visible = run.dist < 90
-	run.steer_block = [hud.flare.get_global_rect(), hud.fire.get_global_rect(), hud.pause.get_global_rect()]
+	run.steer_block = [hud.flare.get_global_rect().grow(16), hud.fire.get_global_rect().grow(16), hud.pause.get_global_rect()]
 
 
 var _pop_tw: Tween
+var _fire_finger := -1
+
+
+## FIRE and FLARE are read straight from touches, so they work with a second finger
+## while the first one steers (Godot's buttons only see the first finger).
+func _input(e: InputEvent) -> void:
+	if not hud.has("fire") or run.mode != "play" or run.state != "play":
+		return
+	if e is InputEventScreenTouch:
+		if e.pressed:
+			if hud.fire.get_global_rect().grow(16).has_point(e.position):
+				_fire_finger = e.index
+				run.fire_held = true
+				hud.fire.button_pressed = true
+			elif hud.flare.get_global_rect().grow(16).has_point(e.position):
+				if not run.use_flare():
+					_on_popup("FLARE CHARGING - FLY THE GOLDEN LANES", UI.GOLD)
+				hud.flare.button_pressed = true
+				get_tree().create_timer(0.15).timeout.connect(func(): if hud.has("flare"): hud.flare.button_pressed = false)
+		elif e.index == _fire_finger:
+			_fire_finger = -1
+			run.fire_held = false
+			hud.fire.button_pressed = false
 
 
 func _on_popup(text: String, col: Color) -> void:
