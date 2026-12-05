@@ -13,6 +13,7 @@ func _ready() -> void:
 	Save.runs = 4
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
+	main.go_intro()
 	await _wait(60)
 	await _shot("intro")
 	main.go_menu()
@@ -43,8 +44,11 @@ func _ready() -> void:
 	main.screen.queue_free()
 	main.screen = null
 	main.go_score()
-	await _wait(10)
+	await _wait(60)
 	await _shot("score")
+	main.start_run()
+	await _wait(30)
+	await _shot("fly_again")
 	get_tree().quit()
 
 

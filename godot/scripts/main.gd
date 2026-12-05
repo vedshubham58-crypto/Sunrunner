@@ -85,45 +85,48 @@ func _logo(parent: Control, size := 76) -> void:
 
 # ------------------------------------------------------------------ story intro
 
-const STORY := [
-	["VEYRA", "The Heartlight crystal that kept our city of Haven warm has cracked. Without it, the long night is coming: forty days of dark, and the Frost that comes with it."],
-	["THE SUNRUNNERS", "Only the sun can buy us time. Sunrunners fly west, always chasing the sunset, catching sun shards to keep the light alive."],
-	["THE DAWN GATES", "The ancient Makers left Dawn Gates across five worlds. Reach a gate and the sun rises again. Reach the Sunwell, and Haven lives.\n\nGood luck, pilot.\n- Captain Ora, Haven Flight Control"],
-]
-
-
-func go_intro(page := 0) -> void:
+## The story film (Captain Ora's voice), first launch and from STORY on the menu.
+func go_intro() -> void:
 	run.show_mode("menu")
-	Audio.music("menu")
+	Audio.music("")
+	Ads.hide_banner()
 	_clear()
-	_shade(0.35, 0.85)
-	var v := _frame(120, 90)
-	_logo(v, 60)
-	v.add_child(UI.spacer(0, true))
-	var p := UI.panel()
-	v.add_child(p)
-	var pv := UI.vbox(14)
-	p.add_child(pv)
-	pv.add_child(UI.label(STORY[page][0], 30, "head", UI.GOLD))
-	pv.add_child(UI.wrap(STORY[page][1], 30))
-	var row := UI.hbox()
-	v.add_child(row)
-	var skip := UI.button("SKIP", "normal", 24)
-	skip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	skip.pressed.connect(_intro_done)
-	row.add_child(skip)
-	var nxt := UI.button("NEXT" if page < STORY.size() - 1 else "FLY", "primary", 28)
-	nxt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	nxt.size_flags_stretch_ratio = 2.0
-	nxt.pressed.connect(func(): _intro_done() if page >= STORY.size() - 1 else go_intro(page + 1))
-	row.add_child(nxt)
-	v.add_child(UI.label("%d / %d" % [page + 1, STORY.size()], 22, "body", UI.DIM))
+	var bg := ColorRect.new()
+	bg.color = Color.BLACK
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen.add_child(bg)
+	var vp := VideoStreamPlayer.new()
+	vp.stream = load("res://video/intro.ogv")
+	vp.expand = true
+	vp.volume_db = 0.0 if Save.sound or Save.music else -80.0
+	var vs := get_viewport().get_visible_rect().size
+	var k := maxf(vs.x / 540.0, vs.y / 960.0)
+	vp.size = Vector2(540, 960) * k
+	vp.position = (vs - vp.size) / 2.0
+	vp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.add_child(vp)
+	vp.finished.connect(_intro_done)
+	vp.play()
+	var skip := UI.button("SKIP", "normal", 22, 64)
+	skip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	skip.offset_left = -170
+	skip.offset_right = -24
+	skip.offset_top = 40
+	skip.offset_bottom = 104
+	skip.modulate.a = 0.8
+	skip.pressed.connect(func():
+		vp.stop()
+		_intro_done())
+	screen.add_child(skip)
 
 
 func _intro_done() -> void:
+	if not screen or screen.is_queued_for_deletion():
+		return
+	var first := not Save.intro_seen
 	Save.intro_seen = true
 	Save.save_game()
-	if Save.runs == 0:
+	if first and Save.runs == 0:
 		start_run()
 	else:
 		go_menu()
@@ -197,8 +200,10 @@ func go_menu() -> void:
 	row2.add_child(mus)
 	var story := UI.button("STORY", "normal", 20, 64)
 	story.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	story.pressed.connect(func(): go_intro(0))
+	story.pressed.connect(go_intro)
 	row2.add_child(story)
+	if not OS.has_feature("store"):
+		v.add_child(UI.label("Test build  |  ads: %s" % Ads.status(), 16, "body", UI.DIM))
 	if Ads.privacy_options_required():
 		var pr := UI.button("PRIVACY CHOICES", "normal", 18, 56)
 		pr.pressed.connect(Ads.show_privacy_options)
@@ -515,7 +520,7 @@ func _build_hud() -> void:
 	hud.heat_m.offset_bottom = -26
 	hud.hint = UI.label("DRAG ANYWHERE TO STEER", 24, "head", Color(1, 1, 1, 0.85))
 	hud.hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	hud.hint.offset_top = -290
+	hud.hint.offset_top = -480
 	hud.hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	screen.add_child(hud.hint)
 	_pop_tw = null
@@ -642,7 +647,7 @@ func _overlay() -> Control:
 # ------------------------------------------------------------------ continue + score
 
 func _on_ended(why: String) -> void:
-	if not run.continued and Ads.rewarded_ready():
+	if not run.continued:
 		_offer_continue(why)
 	else:
 		await get_tree().create_timer(1.0).timeout
@@ -656,6 +661,18 @@ func _offer_continue(why: String) -> void:
 	v.add_child(UI.label("%s m  |  %s shards" % [UI.fmt(int(run.dist)), UI.fmt(run.run_shards)], 26, "bold"))
 	var b := UI.button("CONTINUE  -  SUN +15 s  (AD)", "ad", 24, 100)
 	v.add_child(b)
+	if not Ads.rewarded_ready():
+		b.disabled = true
+		b.text = "AD LOADING..."
+		var poll := Timer.new()
+		poll.wait_time = 0.3
+		poll.autostart = true
+		poll.timeout.connect(func():
+			if Ads.rewarded_ready():
+				b.disabled = false
+				b.text = "CONTINUE  -  SUN +15 s  (AD)"
+				poll.queue_free())
+		b.add_child(poll)
 	var m := UI.meter(UI.CYAN, 8)
 	m.value = 1.0
 	v.add_child(m)
@@ -703,18 +720,22 @@ func go_score() -> void:
 	var new_best := _new_best
 	_bank()
 	run.finish()
+	run.show_mode("showcase")
 	Audio.music("menu")
 	Ads.show_banner()
 	_clear()
-	_shade(0.45, 0.9)
-	var v := _frame(120, 140)
+	_shade(0.1, 0.92)
+	var v := _frame(70, 140)
 	var title := "RUN COMPLETE"
 	match run.reason:
 		"sunset":
 			title = "THE SUN HAS SET"
 		"crash":
 			title = "HULL BREACHED"
-	v.add_child(UI.label(title, 40, "title", UI.GOLD))
+	var tl := UI.label(title, 40, "title", UI.GOLD)
+	tl.add_theme_color_override("font_outline_color", Color("#3a1206"))
+	tl.add_theme_constant_override("outline_size", 10)
+	v.add_child(tl)
 	if run.test_fly:
 		v.add_child(UI.label("TEST FLIGHT: %s" % Ships.LIST[Ships.index_of(run.ship_id)].name, 22, "head", UI.CYAN))
 	v.add_child(UI.spacer(0, true))

@@ -293,6 +293,7 @@ func start(test := false) -> void:
 	_invuln = 1.0
 	world.clear()
 	world.set_sun(1.0)
+	craft.visible = true
 	craft.position = Vector3(0, FLY_Y, 0)
 	_say("start", "ORA: Sunrunner, the light is fading over Haven. Fly west, catch every shard, and don't stop.")
 
@@ -300,8 +301,12 @@ func start(test := false) -> void:
 func show_mode(m: String) -> void:
 	mode = m
 	state = "idle"
+	craft.visible = true
+	_flare_glow.visible = false
+	Audio.engine(0)
 	clear_lane()
 	world.set_sun(0.85 if m == "menu" else 0.95)
+	_body().rotation = Vector3.ZERO
 
 
 func clear_lane() -> void:
@@ -384,6 +389,8 @@ func _process(delta: float) -> void:
 			_cruise(delta)
 		"hangar":
 			_turntable(delta)
+		"showcase":
+			_turntable(delta, true)
 		"play":
 			if state == "play":
 				_key_steer(delta)
@@ -406,12 +413,17 @@ func _cruise(delta: float) -> void:
 	world.follow_sun(craft.position)
 
 
-func _turntable(delta: float) -> void:
+## Craft hovering and slowly turning. [param high] frames it near the top of the
+## screen (score card), otherwise in the middle (hangar).
+func _turntable(delta: float, high := false) -> void:
 	_body().rotation.y += delta * 0.5
 	_body().rotation.z = 0
 	craft.position = Vector3(0, FLY_Y + 2.0 + sin(_t * 1.3) * 0.15, _z)
 	cam.fov = 40
-	cam.look_at_from_position(craft.position + Vector3(0, 2.6, 9.0), craft.position + Vector3(0, -0.9, 0))
+	if high:
+		cam.look_at_from_position(craft.position + Vector3(0, 3.0, 13.0), craft.position + Vector3(0, -3.4, 0))
+	else:
+		cam.look_at_from_position(craft.position + Vector3(0, 2.6, 9.0), craft.position + Vector3(0, -0.9, 0))
 	world.stream(_z)
 	world.follow_sun(craft.position)
 

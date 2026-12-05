@@ -139,3 +139,10 @@ func between_runs(done: Callable) -> void:
 	Save.runs_since_ad = 0
 	Save.save_game()
 	show_interstitial(done)
+
+
+## For the test build's menu: is the ads plugin there, and is a reward video loaded?
+func status() -> String:
+	if _ads == null:
+		return "no plugin (rewards are free)"
+	return "video ready" if _ads.isRewardedReady() else "loading"
