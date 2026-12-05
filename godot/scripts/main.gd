@@ -24,6 +24,21 @@ func _ready() -> void:
 	run.gate_reached.connect(_on_gate)
 	layer = CanvasLayer.new()
 	add_child(layer)
+	# loading cover while every shader is compiled once (see Run.warm_up)
+	var cover := ColorRect.new()
+	cover.color = Color("#07060c")
+	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var cl := CanvasLayer.new()
+	cl.layer = 10
+	add_child(cl)
+	cl.add_child(cover)
+	var ll := UI.label("SUNRUNNER", 56, "title", UI.GOLD)
+	ll.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	ll.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	cover.add_child(ll)
+	await get_tree().process_frame
+	await run.warm_up()
+	cl.queue_free()
 	if Save.intro_seen:
 		go_menu()
 	else:
@@ -211,7 +226,7 @@ func go_menu() -> void:
 	var gfx := UI.button("GRAPHICS: %s" % ["LOW", "MEDIUM", "HIGH"][gl], "normal", 20, 64)
 	gfx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gfx.pressed.connect(func():
-		Save.gfx = (gl + 1) % 3
+		Save.graphics = (gl + 1) % 3
 		Save.save_game()
 		run.apply_gfx()
 		go_menu())

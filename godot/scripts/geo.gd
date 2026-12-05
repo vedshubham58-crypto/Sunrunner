@@ -196,23 +196,33 @@ static func radial(col: Color, size := 64) -> GradientTexture2D:
 	return t
 
 
+static var _glow_mats := {}
+
+
+## Additive glow billboard. Texture and material are shared per colour (they used to be
+## made new for every sprite, e.g. every shot's muzzle flash, which cost time mid-flight).
 static func glow_sprite(parent: Node3D, col: Color, size: float, pos: Vector3) -> Sprite3D:
+	var key := col.to_html()
+	if not _glow_mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		m.albedo_texture = radial(col)
+		m.vertex_color_use_as_albedo = true  # so each sprite's modulate (fade) works
+		m.disable_receive_shadows = true
+		_glow_mats[key] = m
+	var mat: StandardMaterial3D = _glow_mats[key]
 	var s := Sprite3D.new()
-	s.texture = radial(col)
+	s.texture = mat.albedo_texture
 	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	s.shaded = false
 	s.transparent = true
-	s.no_depth_test = false
 	s.pixel_size = size / 64.0
 	s.position = pos
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	m.albedo_texture = s.texture
-	m.disable_receive_shadows = true
-	s.material_override = m
+	s.material_override = mat
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(s)
 	return s
 

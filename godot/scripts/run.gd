@@ -100,34 +100,69 @@ func _ready() -> void:
 	add_child(cam)
 	cam.current = true
 	_make_looks()
+	_make_shard_mm()
 	set_ship(Save.ship)
 	apply_gfx()
-	_prewarm()
 
 
-## Draws every effect once, out of sight, so their shaders are compiled at load
-## and not in the middle of a flight (that is what makes a first explosion hitch).
-func _prewarm() -> void:
-	var p := Vector3(0, FLY_Y, 6.0)  # just behind the menu camera's view
-	_burst(p, Color("#ff8a3a"), 4)
+## Shaders are compiled the first time something is drawn. On a phone that takes a
+## noticeable moment, and it was happening mid-flight (first barrier, first drone,
+## first monolith, first explosion...), which felt like lag. So at load, behind the
+## loading cover, one of everything is put in front of the camera for a few frames.
+func warm_up() -> void:
+	var holder := Node3D.new()
+	cam.add_child(holder)
+	holder.position = Vector3(0, 0, -12)
+	var temp := Node3D.new()
+	add_child(temp)
+	var kids_before := get_child_count()
+	_add_barrier(50.0, 0.5)
+	_add_drones(60.0, 1.0)
+	_add_obstacles(70.0, 1.0, 4)
+	_add_beam(80.0)
+	_add_gate(90.0)
+	_add_shard(0.0, 100.0)
+	_shoot()
+	_burst(Vector3.ZERO, Color("#ff8a3a"), 4)
+	world.hoodoo(temp, 0, 0)
+	world.hoodoo(temp, 0, 0, 1.0, true)
+	world.crystals(temp, 0, 0)
+	world.monolith(temp, 0, 0)
+	temp.add_child(world._ground_chunk(0))
 	var ring := MeshInstance3D.new()
 	ring.mesh = Geo.torus(1.6, 0.08, 32)
 	var rm := Geo.unshaded(Color("#ffcf6a"), 2.0)
 	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ring.material_override = rm
-	ring.position = p
-	add_child(ring)
-	for k in [_m.shard, _m.prism, _m.beam, _m.drone, _m.eye, _m.gate, _m.post_light]:
-		var mi := MeshInstance3D.new()
-		mi.mesh = Geo.box(0.1, 0.1, 0.1)
-		mi.material_override = k
-		mi.position = p
-		add_child(mi)
-		get_tree().create_timer(0.5).timeout.connect(mi.queue_free)
+	temp.add_child(ring)
+	var wmm := MultiMeshInstance3D.new()
+	wmm.multimesh = MultiMesh.new()
+	wmm.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	wmm.multimesh.mesh = _mesh.shard
+	wmm.multimesh.instance_count = 1
+	wmm.material_override = _m.shard
+	temp.add_child(wmm)
 	_flare_fx.emitting = true
-	get_tree().create_timer(0.5).timeout.connect(func():
-		ring.queue_free()
-		_flare_fx.emitting = false)
+	_flare_glow.visible = true
+	var nodes: Array = []
+	for k in range(kids_before, get_child_count()):
+		nodes.append(get_child(k))
+	nodes.append_array(temp.get_children())
+	var i := 0
+	for n in nodes:
+		if n is Node3D:
+			n.reparent(holder, false)
+			n.position = Vector3((i % 5 - 2) * 2.2, (i / 5 - 1) * 2.2, 0)
+			n.scale = Vector3.ONE * 0.08
+			i += 1
+	for f in 4:
+		await get_tree().process_frame
+	holder.queue_free()
+	temp.queue_free()
+	_objs.clear()
+	_bolts.clear()
+	_flare_fx.emitting = false
+	_flare_glow.visible = false
 
 
 # ------------------------------------------------------------------ looks
@@ -159,6 +194,7 @@ func _make_looks() -> void:
 	beam.albedo_texture = _beam_tex()
 	beam.albedo_color = Color(1.6, 1.15, 0.45)
 	beam.cull_mode = BaseMaterial3D.CULL_DISABLED
+	beam.vertex_color_use_as_albedo = true
 	_m.beam = beam
 	_m.drone = Geo.lit(Color("#15141c"), 0.7, 0.35)
 	_m.drone2 = Geo.lit(Color("#2a2733"), 0.6, 0.45)
@@ -300,6 +336,7 @@ func set_ship(id: String) -> void:
 	_flare_fx.emission_sphere_radius = 0.9
 	_flare_fx.mesh = Geo.box(0.07, 0.07, 0.9)
 	_flare_fx.material_override = Geo.unshaded(Color("#ffc24a"), 4.0)
+	_flare_fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_flare_fx.position = Vector3(0, 0, 1.0)
 	craft.add_child(_flare_fx)
 	craft.position = Vector3(_x, FLY_Y, _z)
@@ -376,9 +413,11 @@ func show_mode(m: String) -> void:
 
 func clear_lane() -> void:
 	for o in _objs:
-		if is_instance_valid(o.node):
+		if o.node != null and is_instance_valid(o.node):
 			o.node.queue_free()
 	_objs.clear()
+	if _shard_mm:
+		_shard_mm.multimesh.visible_instance_count = 0
 	for b in _bolts:
 		b.node.queue_free()
 	_bolts.clear()
@@ -547,17 +586,14 @@ func _turntable(delta: float, high := false) -> void:
 	world.follow_sun(craft.position)
 
 
-var _perf_t := 0.0
-var _perf_frames := 0
-var _perf_cool := 0.0
 
 
 static func default_gfx() -> int:
-	return 1 if OS.has_feature("mobile") else 2
+	return 2
 
 
 func gfx_level() -> int:
-	return Save.gfx if Save.gfx >= 0 else default_gfx()
+	return Save.graphics if Save.graphics >= 0 else default_gfx()
 
 
 func apply_gfx() -> void:
@@ -565,28 +601,17 @@ func apply_gfx() -> void:
 	cam.far = [500.0, 650.0, 900.0][gfx_level()]
 
 
-## Watches the frame rate all through every run. If the phone can't hold about
-## 45 fps for 4 seconds, graphics drop one level (and stay there).
-func _check_perf(delta: float) -> void:
-	_perf_cool -= delta
-	if gfx_level() == 0 or _perf_cool > 0.0:
-		return
-	_perf_t += delta
-	_perf_frames += 1
-	if _perf_t >= 4.0:
-		var fps := _perf_frames / _perf_t
-		_perf_t = 0.0
-		_perf_frames = 0
-		if fps < 45.0:
-			Save.gfx = gfx_level() - 1
-			Save.save_game()
-			apply_gfx()
-			_perf_cool = 6.0
+## Slowest time (microseconds) of each part of a frame, for tests/perf.tscn.
+var prof := {}
+
+
+func _prof(k: String, us: int) -> void:
+	if us > prof.get(k, [0])[0]:
+		prof[k] = [us, int(dist)]
 
 
 func _play(delta: float) -> void:
-	if _t > 3.0:
-		_check_perf(delta)
+
 	# speed and position
 	speed = Rules.speed(stats[0], dist)
 	in_beam = false
@@ -638,10 +663,17 @@ func _play(delta: float) -> void:
 		overheated = false
 	if fire_held and not overheated and _fire_cd <= 0.0:
 		_shoot()
+	var t0 := Time.get_ticks_usec()
 	_move_bolts(delta)
-
+	var t1 := Time.get_ticks_usec()
 	_spawn()
+	var t2 := Time.get_ticks_usec()
 	_update_objs(delta)
+	_draw_shards(delta)
+	var t3 := Time.get_ticks_usec()
+	_prof("bolts", t1 - t0)
+	_prof("spawn", t2 - t1)
+	_prof("objs", t3 - t2)
 	if sun < 0.2 and not _low_warned:
 		_low_warned = true
 		Audio.play("warn")
@@ -657,8 +689,10 @@ func _play(delta: float) -> void:
 		_say("drone", "ORA: Gloam drones ahead. They drink sunlight. Hold FIRE to shoot them down.")
 	if not tutorial and rd > 200 and not _radio_done.has("prism"):
 		_say("prism", "ORA: Prism Barriers! Fly through the gap, swipe up to hop over, or charge FLARE in the golden lanes and smash through.")
+	var t4 := Time.get_ticks_usec()
 	world.set_sun(sun)
 	world.stream(_z)
+	_prof("stream", Time.get_ticks_usec() - t4)
 	world.follow_sun(craft.position)
 	_camera(delta)
 	Audio.engine(1.0, 0.8 + sp / 160.0)
@@ -797,13 +831,40 @@ func _add_drones(d: float, diff: float) -> void:
 			"phase": _rng.randf() * TAU, "x0": x, "passed": false})
 
 
+## Shards are drawn all together as one MultiMesh (one draw call for all of them,
+## instead of one per shard).
 func _add_shard(x: float, d: float) -> void:
-	var mi := MeshInstance3D.new()
-	mi.mesh = _mesh.shard
-	mi.material_override = _m.shard
-	mi.position = Vector3(x, FLY_Y, -d)
-	add_child(mi)
-	_objs.append({"kind": "shard", "node": mi, "x": x, "z": d, "r": 1.9})
+	_objs.append({"kind": "shard", "node": null, "x": x, "z": d, "r": 1.9})
+
+
+var _shard_mm: MultiMeshInstance3D
+var _shard_spin := 0.0
+
+
+func _make_shard_mm() -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _mesh.shard
+	mm.instance_count = 200
+	mm.visible_instance_count = 0
+	_shard_mm = MultiMeshInstance3D.new()
+	_shard_mm.multimesh = mm
+	_shard_mm.material_override = _m.shard
+	_shard_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_shard_mm.custom_aabb = AABB(Vector3(-1e5, -1e3, -1e6), Vector3(2e5, 2e3, 2e6))
+	add_child(_shard_mm)
+
+
+func _draw_shards(delta: float) -> void:
+	_shard_spin += delta * 3.0
+	var mm := _shard_mm.multimesh
+	var b := Basis(Vector3.UP, _shard_spin)
+	var i := 0
+	for o in _objs:
+		if o.kind == "shard" and i < mm.instance_count:
+			mm.set_instance_transform(i, Transform3D(b, Vector3(o.x, FLY_Y, -o.z)))
+			i += 1
+	mm.visible_instance_count = i
 
 
 func _add_shard_line(d: float) -> void:
@@ -841,9 +902,8 @@ func _add_beam(d: float) -> void:
 			st.add_vertex(v[0])
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var mat: StandardMaterial3D = _m.beam.duplicate()
-	mat.vertex_color_use_as_albedo = true
-	mi.material_override = mat
+	mi.material_override = _m.beam
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	# a few light pillars along the lane
 	for k in 4:
@@ -883,7 +943,7 @@ func _add_gate(d: float) -> void:
 
 
 func _remove(o: Dictionary) -> void:
-	if is_instance_valid(o.node):
+	if o.node != null and is_instance_valid(o.node):
 		o.node.queue_free()
 	_objs.erase(o)
 
@@ -896,7 +956,6 @@ func _update_objs(delta: float) -> void:
 			continue
 		match o.kind:
 			"shard":
-				o.node.rotation.y += delta * 3.0
 				if absf(dz) < o.r and absf(o.x - _x) < o.r and hop_y < 3.0:
 					_collect(o)
 			"rock":
@@ -1052,6 +1111,7 @@ func _shoot() -> void:
 	var b := MeshInstance3D.new()
 	b.mesh = _m.bolt_mesh
 	b.material_override = _m.bolt
+	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	b.position = p + Vector3(0, 0, -2.0)
 	add_child(b)
 	var g := Geo.glow_sprite(b, _m.bolt_col, 2.4, Vector3.ZERO)
@@ -1110,9 +1170,14 @@ func _burst(p: Vector3, col: Color, amount := 26) -> void:
 	fx.gravity = Vector3(0, -9, 0)
 	fx.scale_amount_min = 0.25
 	fx.scale_amount_max = 0.6
-	var q := Geo.box(0.5, 0.5, 0.5)
-	fx.mesh = q
-	fx.material_override = Geo.unshaded(col, 3.0)
+	if not _m.has("burst_mesh"):
+		_m.burst_mesh = Geo.box(0.5, 0.5, 0.5)
+	var key := "burst" + col.to_html()
+	if not _m.has(key):
+		_m[key] = Geo.unshaded(col, 3.0)
+	fx.mesh = _m.burst_mesh
+	fx.material_override = _m[key]
+	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	fx.position = p
 	add_child(fx)
 	fx.emitting = true

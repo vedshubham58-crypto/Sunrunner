@@ -493,6 +493,7 @@ func _exit_tree() -> void:
 func apply_gfx(level: int) -> void:
 	var vp := get_viewport()
 	vp.scaling_3d_scale = [0.6, 0.72, 0.85][level]
+	vp.msaa_3d = Viewport.MSAA_2X if level == 2 else Viewport.MSAA_DISABLED
 	_sun.shadow_enabled = level >= 1
 	_sun.directional_shadow_max_distance = 45.0 if level == 1 else 70.0
 	_env.glow_enabled = level >= 1
