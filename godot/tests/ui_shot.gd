@@ -1,0 +1,60 @@
+extends Node
+## Screenshots of every screen: tests/out/ui_*.png
+## xvfb-run -a godot --path . --resolution 540x960 tests/ui_shot.tscn
+
+var main: Node
+
+
+func _ready() -> void:
+	Save.reset()
+	Save.shards = 7200
+	Save.total = 9100
+	Save.best = 2140
+	Save.runs = 4
+	main = load("res://scenes/main.tscn").instantiate()
+	add_child(main)
+	await _wait(60)
+	await _shot("intro")
+	main.go_menu()
+	await _wait(40)
+	await _shot("menu")
+	main.go_hangar()
+	await _wait(40)
+	await _shot("hangar")
+	main.go_hangar(1)
+	await _wait(20)
+	await _shot("hangar_vesper")
+	main.go_worlds()
+	await _wait(20)
+	await _shot("worlds")
+	main.start_run()
+	main.run.flare = 1.0
+	for f in 150:
+		main.run._target_x = lerpf(main.run._target_x, main.run._safe_x, 0.05)
+		main.run.fire_held = f > 100
+		await get_tree().process_frame
+		if main.run.state != "play":
+			break
+	await _shot("hud")
+	if main.run.state == "play":
+		main.run._die("sunset")
+	await _wait(10)
+	await _shot("continue")
+	main.screen.queue_free()
+	main.screen = null
+	main.go_score()
+	await _wait(10)
+	await _shot("score")
+	get_tree().quit()
+
+
+func _wait(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func _shot(n: String) -> void:
+	await get_tree().process_frame
+	var img := get_viewport().get_texture().get_image()
+	DirAccess.make_dir_recursive_absolute("res://tests/out")
+	img.save_png("res://tests/out/ui_%s.png" % n)

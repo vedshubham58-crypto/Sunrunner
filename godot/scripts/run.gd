@@ -1,0 +1,910 @@
+class_name Run
+extends Node3D
+## One flight: the craft, the camera, and everything in the flying lane (shards,
+## pillars, Prism Barriers, Sunbeam lanes, Gloam drones, Dawn Gates). main.gd puts
+## the screens on top and reads the numbers here for the HUD.
+## Also used behind the menus: mode "menu" (craft cruising) and "hangar" (turntable).
+
+signal ended(reason: String)  ## "sunset" or "crash": waiting for continue or score
+signal gate_reached(first_time: bool)
+signal radio(text: String)
+signal popup(text: String, col: Color)
+
+const FLY_Y := 2.8          # flying height over the lane
+const LANE := 16.0          # how far left/right you can steer
+const SHIP_SCALE := 0.42
+const HALF_W := 1.35        # craft half-width for hits
+const VIEW := 330.0         # how far ahead the lane is filled
+
+var mode := "menu"
+var state := "idle"         # idle, play, dead, over
+var world: World
+var ship_id := "ember"
+var craft: Node3D
+var cam: Camera3D
+
+# run numbers (read by the HUD)
+var dist := 0.0
+var speed := 0.0
+var sun := 1.0
+var run_shards := 0
+var flare := 0.0            # charge 0..1
+var flare_t := 0.0          # seconds of Flare Dash left
+var heat := 0.0
+var overheated := false
+var hull := 0               # shield hits left
+var hull_max := 0
+var combo := 0
+var drained := false        # a Gloam drone is drinking your light
+var in_beam := false
+var continued := false
+var test_fly := false
+var reason := ""
+var next_gate := 3000.0
+var gates := 0
+var kills := 0
+var skims := 0
+
+var stats: Array = [3.0, 3.0, 3.0, 2.0]
+var fire_held := false
+var steer_block: Array[Rect2] = []   # screen rects of the HUD buttons
+
+var _x := 0.0
+var _vx := 0.0
+var _target_x := 0.0
+var _z := 0.0
+var _t := 0.0
+var _invuln := 0.0
+var _combo_t := 0.0
+var _fire_cd := 0.0
+var _gun_i := 0
+var _steer_index := -1
+var _shake := 0.0
+var _next_row := -60.0
+var _safe_x := 0.0
+var _next_beam := 380.0
+var _reserved_until := 0.0  # z (distance) until which a sunbeam lane keeps its strip clear
+var _reserved_x := 0.0
+var _radio_done := {}
+var _low_warned := false
+var _objs: Array = []       # {kind, node, x, z, r, ...}
+var _bolts: Array = []
+var _rng := RandomNumberGenerator.new()
+var _thrusters: Array = []
+var _flare_glow: Sprite3D
+var _goal := 3000.0
+
+# shared looks
+var _m := {}
+var _mesh := {}
+
+
+func _ready() -> void:
+	world = World.new()
+	add_child(world)
+	world.setup("dunes")
+	cam = Camera3D.new()
+	cam.fov = 64
+	cam.far = 900
+	add_child(cam)
+	cam.current = true
+	_make_looks()
+	set_ship(Save.ship)
+
+
+# ------------------------------------------------------------------ looks
+
+func _make_looks() -> void:
+	var gold := Geo.lit(Color("#ffc24a"), 0.6, 0.25, Color("#ffae2e"), 2.6)
+	_m.shard = gold
+	var prism := StandardMaterial3D.new()
+	prism.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	prism.albedo_color = Color(1.0, 0.5, 0.85, 0.22)
+	prism.albedo_texture = _hex_tex()
+	prism.emission_enabled = true
+	prism.emission = Color("#ff4fb0")
+	prism.emission_energy_multiplier = 0.6
+	prism.emission_texture = _hex_tex()
+	prism.uv1_triplanar = true
+	prism.uv1_world_triplanar = true
+	prism.uv1_scale = Vector3(0.22, 0.22, 0.22)
+	prism.cull_mode = BaseMaterial3D.CULL_DISABLED
+	prism.roughness = 0.1
+	prism.metallic = 0.3
+	_m.prism = prism
+	_m.post = Geo.lit(Color("#1a1620"), 0.5, 0.3)
+	_m.post_light = Geo.unshaded(Color("#ff5fc0"), 3.0)
+	var beam := StandardMaterial3D.new()
+	beam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beam.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	beam.albedo_texture = _beam_tex()
+	beam.albedo_color = Color(1.6, 1.15, 0.45)
+	beam.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_m.beam = beam
+	_m.drone = Geo.lit(Color("#15141c"), 0.7, 0.35)
+	_m.drone2 = Geo.lit(Color("#2a2733"), 0.6, 0.45)
+	_m.eye = Geo.unshaded(Color("#ff2a3a"), 4.0)
+	_m.gate = Geo.lit(Color("#ffd27a"), 0.9, 0.2, Color("#ffb347"), 3.0)
+	_m.gate_obs = Geo.lit(Color("#14131a"), 0.5, 0.25)
+
+	# one shard: a stretched octahedron
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var top := Vector3(0, 0.9, 0)
+	var bot := Vector3(0, -0.9, 0)
+	var ring := [Vector3(0.45, 0, 0), Vector3(0, 0, 0.45), Vector3(-0.45, 0, 0), Vector3(0, 0, -0.45)]
+	for i in 4:
+		var a: Vector3 = ring[i]
+		var b: Vector3 = ring[(i + 1) % 4]
+		for v in [top, a, b, bot, b, a]:
+			st.add_vertex(v)
+	st.generate_normals()
+	_mesh.shard = st.commit()
+
+	# lane pillars and crystal spires, a few variants each, shared by every copy
+	_rng.seed = 99
+	_mesh.pillars = []
+	for i in 4:
+		var R := 1.5 + i * 0.35
+		_mesh.pillars.append([world.hoodoo_mesh(14.0 + i * 4.0, R, false, i * 17.0), R])
+	_mesh.spires = []
+	for i in 3:
+		var g := Node3D.new()
+		var n := 3 + i
+		for k in n:
+			var h := 5.0 + _rng.randf() * 7.0
+			var r := 0.5 + _rng.randf() * 0.5
+			var body := CylinderMesh.new()
+			body.top_radius = r * 0.9
+			body.bottom_radius = r
+			body.height = h
+			body.radial_segments = 6
+			body.rings = 1
+			var tip := CylinderMesh.new()
+			tip.top_radius = 0.0
+			tip.bottom_radius = r * 0.9
+			tip.height = r * 2.4
+			tip.radial_segments = 6
+			tip.rings = 1
+			var c := Node3D.new()
+			c.position = Vector3((_rng.randf() - 0.5) * 2.2, -0.3, (_rng.randf() - 0.5) * 2.2)
+			c.rotation = Vector3((_rng.randf() - 0.5) * 0.5, _rng.randf() * 3.0, (_rng.randf() - 0.5) * 0.5)
+			g.add_child(c)
+			Geo.mi(c, body, world._crystal_mat, Vector3(0, h / 2, 0))
+			Geo.mi(c, tip, world._crystal_mat, Vector3(0, h + r * 1.2, 0))
+		_mesh.spires.append(Geo.merged_mesh(g))
+
+	# Gloam drone: dark orb, armour ring, fins and one red eye looking at you
+	var d := Node3D.new()
+	Geo.mi(d, Geo.sphere(1.0, 14), _m.drone)
+	Geo.mi(d, Geo.torus(1.35, 0.16, 20), _m.drone2, Vector3.ZERO, Vector3(PI / 2, 0, 0))
+	for s in [-1.0, 1.0]:
+		Geo.mi(d, Geo.box(0.9, 0.12, 0.6), _m.drone2, Vector3(s * 1.45, 0, 0.1), Vector3(0, 0, s * 0.35))
+		Geo.mi(d, Geo.box(0.12, 0.7, 0.4), _m.drone2, Vector3(0, s * 1.1, 0.2))
+	Geo.mi(d, Geo.sphere(0.32, 10), _m.eye, Vector3(0, 0, 0.88))
+	_mesh.drone = Geo.merged_mesh(d)
+
+
+func _hex_tex() -> ImageTexture:
+	if _m.has("hex_tex"):
+		return _m.hex_tex
+	var S := 128
+	var img := Image.create(S, S, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.35, 0.1, 0.3, 0.5))
+	# hex cell edges via distance to the nearest hex centre
+	for j in S:
+		for i in S:
+			var p := Vector2(i, j) / S * 4.0
+			var best := 9.0
+			var second := 9.0
+			for cy in range(-1, 6):
+				for cx in range(-1, 6):
+					var c := Vector2(cx + (0.5 if cy % 2 != 0 else 0.0), cy * 0.866)
+					var dd := p.distance_to(c)
+					if dd < best:
+						second = best
+						best = dd
+					elif dd < second:
+						second = dd
+			var edge := 1.0 - smoothstep(0.0, 0.08, second - best)
+			if edge > 0.0:
+				img.set_pixel(i, j, Color(1, 0.75, 0.95, 0.5 + 0.5 * edge).lerp(Color(1, 0.8, 1, 1), edge))
+	img.generate_mipmaps()
+	_m.hex_tex = ImageTexture.create_from_image(img)
+	return _m.hex_tex
+
+
+func _beam_tex() -> GradientTexture2D:
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 0.8, 0.4, 0))
+	g.set_color(1, Color(1, 0.8, 0.4, 0))
+	g.add_point(0.35, Color(1, 0.75, 0.3, 0.5))
+	g.add_point(0.5, Color(1, 0.95, 0.7, 1.0))
+	g.add_point(0.65, Color(1, 0.75, 0.3, 0.5))
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.width = 64
+	t.height = 8
+	return t
+
+
+# ------------------------------------------------------------------ craft
+
+func set_ship(id: String) -> void:
+	ship_id = id
+	if craft:
+		craft.queue_free()
+	craft = Node3D.new()
+	add_child(craft)
+	var body := Ships.build(id)
+	body.scale = Vector3.ONE * SHIP_SCALE
+	craft.add_child(body)
+	craft.set_meta("body", body)
+	_thrusters = []
+	for c in body.get_children():
+		if c is Sprite3D:
+			_thrusters.append(c)
+	_flare_glow = Geo.glow_sprite(craft, Color("#ffcf6a"), 9.0, Vector3(0, 0, 0.6))
+	_flare_glow.visible = false
+	craft.position = Vector3(_x, FLY_Y, _z)
+
+
+func _body() -> Node3D:
+	return craft.get_meta("body")
+
+
+# ------------------------------------------------------------------ run control
+
+func start(test := false) -> void:
+	clear_lane()
+	mode = "play"
+	state = "play"
+	test_fly = test
+	stats = Save.stats(ship_id)
+	dist = 0.0
+	_z = 0.0
+	_x = 0.0
+	_vx = 0.0
+	_target_x = 0.0
+	sun = 1.0
+	run_shards = 0
+	flare = 0.0
+	flare_t = 0.0
+	heat = 0.0
+	overheated = false
+	hull_max = Rules.shield_hits(stats[3])
+	hull = hull_max
+	combo = 0
+	continued = false
+	reason = ""
+	var w: Dictionary = Rules.WORLDS[Rules.world_index(Save.world)]
+	_goal = w.goal
+	next_gate = _goal
+	gates = 0
+	kills = 0
+	skims = 0
+	_next_row = 70.0
+	_safe_x = 0.0
+	_next_beam = 260.0
+	_reserved_until = 0.0
+	_radio_done = {}
+	_low_warned = false
+	_invuln = 1.0
+	world.clear()
+	world.set_sun(1.0)
+	craft.position = Vector3(0, FLY_Y, 0)
+	_say("start", "ORA: Sunrunner, the light is fading over Haven. Fly west, catch every shard, and don't stop.")
+
+
+func show_mode(m: String) -> void:
+	mode = m
+	state = "idle"
+	clear_lane()
+	world.set_sun(0.85 if m == "menu" else 0.95)
+
+
+func clear_lane() -> void:
+	for o in _objs:
+		if is_instance_valid(o.node):
+			o.node.queue_free()
+	_objs.clear()
+	for b in _bolts:
+		b.node.queue_free()
+	_bolts.clear()
+
+
+## Called after a reward video: the sun lifts back up and the way ahead is cleared.
+func continue_run() -> void:
+	continued = true
+	state = "play"
+	sun = minf(1.0, maxf(sun, 0.0) + Rules.CONTINUE_SUN)
+	_invuln = 2.5
+	world.set_sun(sun)
+	for o in _objs.duplicate():
+		if o.z < dist + 140.0 and o.kind != "shard" and o.kind != "beam" and o.kind != "gate":
+			_remove(o)
+	craft.visible = true
+	Audio.play("sunrise")
+	popup.emit("THE SUN RISES  +15 s", Color("#ffd27a"))
+
+
+func finish() -> void:
+	state = "over"
+	Audio.engine(0)
+
+
+# ------------------------------------------------------------------ input
+
+func _input(e: InputEvent) -> void:
+	if mode != "play" or state != "play":
+		return
+	if e is InputEventScreenTouch:
+		if e.pressed:
+			for r in steer_block:
+				if r.has_point(e.position):
+					return
+			_steer_index = e.index
+		elif e.index == _steer_index:
+			_steer_index = -1
+	elif e is InputEventScreenDrag and e.index == _steer_index:
+		var w := get_viewport().get_visible_rect().size.x
+		_target_x = clampf(_target_x + e.relative.x / w * LANE * 2.6, -LANE, LANE)
+
+
+func _key_steer(delta: float) -> void:
+	var k := Input.get_axis("ui_left", "ui_right")
+	if k != 0.0:
+		_target_x = clampf(_target_x + k * 26.0 * delta, -LANE, LANE)
+	if Input.is_key_pressed(KEY_SPACE):
+		fire_held = true
+	if Input.is_key_pressed(KEY_F):
+		use_flare()
+
+
+func use_flare() -> bool:
+	if state != "play" or flare < 1.0 or flare_t > 0.0:
+		return false
+	flare = 0.0
+	flare_t = Rules.FLARE_TIME
+	sun = minf(1.0, sun + 0.04)
+	Audio.play("flare")
+	popup.emit("FLARE DASH", Color("#ffd27a"))
+	_shake = 0.5
+	return true
+
+
+# ------------------------------------------------------------------ frame
+
+func _process(delta: float) -> void:
+	delta = minf(delta, 0.05)
+	_t += delta
+	match mode:
+		"menu":
+			_cruise(delta)
+		"hangar":
+			_turntable(delta)
+		"play":
+			if state == "play":
+				_key_steer(delta)
+				_play(delta)
+			elif state == "dead":
+				_camera(delta)
+	_thruster_flicker()
+
+
+func _cruise(delta: float) -> void:
+	_z -= 26.0 * delta
+	_x = sin(_t * 0.35) * 5.0
+	craft.position = Vector3(_x, FLY_Y + 1.2 + sin(_t * 1.3) * 0.25, _z)
+	_body().rotation = Vector3(0, 0, -cos(_t * 0.35) * 0.25)
+	var a := _t * 0.08
+	var p := craft.position + Vector3(sin(a) * 6.0 + 3.0, 0.2, -cos(a) * 2.5 - 8.0)
+	cam.fov = 55
+	cam.look_at_from_position(p, craft.position + Vector3(0, -2.6, 2.0))
+	world.stream(_z)
+	world.follow_sun(craft.position)
+
+
+func _turntable(delta: float) -> void:
+	_body().rotation.y += delta * 0.5
+	_body().rotation.z = 0
+	craft.position = Vector3(0, FLY_Y + 2.0 + sin(_t * 1.3) * 0.15, _z)
+	cam.fov = 40
+	cam.look_at_from_position(craft.position + Vector3(0, 2.6, 9.0), craft.position + Vector3(0, -0.9, 0))
+	world.stream(_z)
+	world.follow_sun(craft.position)
+
+
+func _play(delta: float) -> void:
+	# speed and position
+	speed = Rules.speed(stats[0], dist)
+	in_beam = false
+	for o in _objs:
+		if o.kind == "beam" and dist > o.z0 and dist < o.z1 and absf(_x - o.x) < 2.6:
+			in_beam = true
+			break
+	var sp := speed * (1.18 if in_beam else 1.0) * (1.45 if flare_t > 0.0 else 1.0)
+	_z -= sp * delta
+	dist = -_z
+	var follow := Rules.handling(stats[1])
+	var nx := lerpf(_x, _target_x, 1.0 - exp(-follow * delta))
+	_vx = (nx - _x) / delta
+	_x = nx
+	craft.position = Vector3(_x, FLY_Y + sin(_t * 2.0) * 0.12, _z)
+	_body().rotation = Vector3(0.0, -clampf(_vx * 0.012, -0.25, 0.25), -clampf(_vx * 0.035, -0.9, 0.9))
+
+	# sunlight
+	if flare_t <= 0.0:
+		sun -= Rules.drain(stats[2], dist) * delta
+	drained = false
+	if in_beam:
+		sun = minf(1.0, sun + 0.03 * delta)
+		flare = minf(1.0, flare + Rules.flare_rate(ship_id) * delta)
+	flare_t = maxf(0.0, flare_t - delta)
+	_flare_glow.visible = flare_t > 0.0
+	_invuln = maxf(0.0, _invuln - delta)
+	_combo_t -= delta
+	if _combo_t <= 0.0:
+		combo = 0
+
+	# weapons
+	_fire_cd -= delta
+	heat = maxf(0.0, heat - 0.42 * delta)
+	if overheated and heat < 0.3:
+		overheated = false
+	if fire_held and not overheated and _fire_cd <= 0.0:
+		_shoot()
+	_move_bolts(delta)
+
+	_spawn()
+	_update_objs(delta)
+	if sun < 0.2 and not _low_warned:
+		_low_warned = true
+		Audio.play("warn")
+		_say("low", "ORA: The sun is touching the dunes! Grab shards, now!")
+	if sun > 0.3:
+		_low_warned = false
+	if dist > 1000 and not _radio_done.has("k1"):
+		_say("k1", "ORA: Good flying. The Makers' Dawn Gate is out there at %d m." % int(_goal))
+	if dist > 500 and not _radio_done.has("drone"):
+		_say("drone", "ORA: Gloam drones ahead. They drink sunlight. Hold FIRE to shoot them down.")
+	if dist > 200 and not _radio_done.has("prism"):
+		_say("prism", "ORA: Prism Barriers! Fly through the gap, or charge FLARE in the golden lanes and smash through.")
+	world.set_sun(sun)
+	world.stream(_z)
+	world.follow_sun(craft.position)
+	_camera(delta)
+	Audio.engine(1.0, 0.8 + sp / 160.0)
+	if sun <= 0.0:
+		sun = 0.0
+		_die("sunset")
+
+
+func _camera(delta: float) -> void:
+	var sp := speed * (1.45 if flare_t > 0.0 else 1.0)
+	var target := Vector3(_x * 0.82, FLY_Y + 4.6, _z + 11.5)
+	var shake := Vector3.ZERO
+	if _shake > 0.0:
+		_shake = maxf(0.0, _shake - delta * 1.6)
+		shake = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.5
+	cam.fov = lerpf(cam.fov, 62.0 + clampf((sp - 45.0) * 0.25, 0.0, 16.0), 1.0 - exp(-3.0 * delta))
+	cam.look_at_from_position(target + shake, Vector3(_x * 0.9, FLY_Y + 0.2, _z - 26.0))
+	cam.rotation.z = -clampf(_vx * 0.004, -0.1, 0.1)
+
+
+func _thruster_flicker() -> void:
+	var k := 0.9 + 0.2 * sin(_t * 47.0) + (0.6 if flare_t > 0.0 else 0.0) + (0.25 if in_beam else 0.0)
+	for t in _thrusters:
+		if is_instance_valid(t):
+			t.scale = Vector3.ONE * k * 0.55
+
+
+func _say(key: String, text: String) -> void:
+	_radio_done[key] = true
+	radio.emit(text)
+
+
+# ------------------------------------------------------------------ the lane
+
+func _spawn() -> void:
+	while _next_row < dist + VIEW:
+		var d := _next_row
+		var diff := clampf(d / 4000.0, 0.0, 1.0)
+		# the safe corridor wanders across the lane
+		_safe_x = clampf(_safe_x + _rng.randf_range(-7.0, 7.0), -LANE + 3.0, LANE - 3.0)
+		if d >= next_gate - 60.0 and d < next_gate + 40.0:
+			if not _has_gate_near(next_gate):
+				_add_gate(next_gate)
+			_next_row += 30.0
+			continue
+		if d > _next_beam:
+			_add_beam(d)
+			_next_beam = d + _rng.randf_range(380.0, 520.0)
+		var roll := _rng.randf()
+		if d > 220.0 and roll < 0.2 + diff * 0.12:
+			_add_barrier(d, diff)
+		elif d > 480.0 and roll < 0.38 + diff * 0.12:
+			_add_drones(d, diff)
+			_add_obstacles(d, diff, 1)
+		else:
+			_add_obstacles(d, diff, 1 + int(_rng.randf() * (2.0 + diff * 3.0)))
+		if _rng.randf() < 0.55:
+			_add_shard_line(d)
+		_next_row += lerpf(34.0, 20.0, diff) + _rng.randf() * 10.0
+
+
+func _blocked_by_beam(d: float, x: float, r: float) -> bool:
+	return d < _reserved_until and absf(x - _reserved_x) < r + 4.0
+
+
+func _add_obstacles(d: float, diff: float, n: int) -> void:
+	for i in n:
+		var x := 0.0
+		var ok := false
+		for tries in 8:
+			x = _rng.randf_range(-LANE - 2.0, LANE + 2.0)
+			if absf(x - _safe_x) > 6.5 - diff * 1.5:
+				ok = true
+				break
+		if not ok:
+			continue
+		var z := d + _rng.randf_range(-4.0, 4.0)
+		if _blocked_by_beam(z, x, 3.0):
+			continue
+		var mi := MeshInstance3D.new()
+		var r := 0.0
+		if _rng.randf() < 0.65:
+			var p: Array = _mesh.pillars[_rng.randi() % _mesh.pillars.size()]
+			mi.mesh = p[0]
+			mi.material_override = world._strata_vc()
+			r = p[1] * 1.05
+			mi.scale = Vector3(1, _rng.randf_range(0.8, 1.4), 1)
+		else:
+			mi.mesh = _mesh.spires[_rng.randi() % _mesh.spires.size()]
+			r = 1.7
+		mi.rotation.y = _rng.randf() * TAU
+		mi.position = Vector3(x, world.height(x, -z) - 0.6, -z)
+		add_child(mi)
+		_objs.append({"kind": "rock", "node": mi, "x": x, "z": z, "r": r, "passed": false})
+
+
+func _add_barrier(d: float, diff: float) -> void:
+	var gap := lerpf(8.0, 5.5, diff)
+	var gx := clampf(_safe_x, -LANE + gap, LANE - gap)
+	var g := Node3D.new()
+	g.position = Vector3(0, 0, -d)
+	add_child(g)
+	var h := 9.0
+	for seg in [[-LANE - 6.0, gx - gap / 2.0], [gx + gap / 2.0, LANE + 6.0]]:
+		var a: float = seg[0]
+		var b: float = seg[1]
+		if b - a < 0.5:
+			continue
+		var y0 := world.height((a + b) / 2.0, -d) - 0.5
+		Geo.mi(g, Geo.box(b - a, h, 0.25), _m.prism, Vector3((a + b) / 2.0, y0 + h / 2.0, 0))
+		for px in [a, b]:
+			Geo.mi(g, Geo.box(0.7, h + 1.0, 0.7), _m.post, Vector3(px, y0 + (h + 1.0) / 2.0, 0))
+			Geo.mi(g, Geo.box(0.18, h, 0.75), _m.post_light, Vector3(px, y0 + h / 2.0, 0))
+		Geo.mi(g, Geo.box(b - a, 0.3, 0.4), _m.post, Vector3((a + b) / 2.0, y0 + h, 0))
+	_objs.append({"kind": "barrier", "node": g, "x": gx, "z": d, "gap": gap, "r": 0.6, "passed": false})
+	# shards guide you through the gap
+	for k in 4:
+		_add_shard(gx, d - 18.0 + k * 6.0)
+
+
+func _add_drones(d: float, diff: float) -> void:
+	var n := 1 + (1 if _rng.randf() < diff else 0)
+	for i in n:
+		var x := clampf(_safe_x + _rng.randf_range(-6.0, 6.0), -LANE, LANE)
+		var mi := MeshInstance3D.new()
+		mi.mesh = _mesh.drone
+		mi.position = Vector3(x, FLY_Y + 0.2, -(d + i * 14.0))
+		add_child(mi)
+		var eye := Geo.glow_sprite(mi, Color("#ff2a3a"), 2.6, Vector3(0, 0, 1.0))
+		eye.modulate.a = 0.8
+		_objs.append({"kind": "drone", "node": mi, "x": x, "z": d + i * 14.0, "r": 1.5, "hp": 2,
+			"phase": _rng.randf() * TAU, "x0": x, "passed": false})
+
+
+func _add_shard(x: float, d: float) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _mesh.shard
+	mi.material_override = _m.shard
+	mi.position = Vector3(x, FLY_Y, -d)
+	add_child(mi)
+	_objs.append({"kind": "shard", "node": mi, "x": x, "z": d, "r": 1.9})
+
+
+func _add_shard_line(d: float) -> void:
+	var n := 4 + _rng.randi() % 4
+	var x := _safe_x
+	var wave := _rng.randf() < 0.4
+	for k in n:
+		var xx := x + (sin(k * 0.9) * 3.0 if wave else 0.0)
+		_add_shard(clampf(xx, -LANE, LANE), d - 6.0 + k * 5.0)
+
+
+func _add_beam(d: float) -> void:
+	var length := _rng.randf_range(80.0, 120.0)
+	var x := clampf(_safe_x, -LANE + 3.0, LANE - 3.0)
+	_reserved_until = d + length + 10.0
+	_reserved_x = x
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var steps := 24
+	var w := 2.4
+	for i in steps:
+		var z0 := d + length * i / steps
+		var z1 := d + length * (i + 1) / steps
+		var y0 := world.height(x, -z0) + 0.25
+		var y1 := world.height(x, -z1) + 0.25
+		var a := Vector3(x - w, y0, -z0)
+		var b := Vector3(x + w, y0, -z0)
+		var c := Vector3(x - w, y1, -z1)
+		var dd := Vector3(x + w, y1, -z1)
+		var fade0 := minf(1.0, minf(float(i) / 3.0, float(steps - i) / 3.0))
+		var fade1 := minf(1.0, minf(float(i + 1) / 3.0, float(steps - i - 1) / 3.0))
+		for v in [[a, 0.0, fade0], [c, 0.0, fade1], [b, 1.0, fade0], [b, 1.0, fade0], [c, 0.0, fade1], [dd, 1.0, fade1]]:
+			st.set_color(Color(1, 1, 1, v[2]))
+			st.set_uv(Vector2(v[1], 0.5))
+			st.add_vertex(v[0])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var mat: StandardMaterial3D = _m.beam.duplicate()
+	mat.vertex_color_use_as_albedo = true
+	mi.material_override = mat
+	add_child(mi)
+	# a few light pillars along the lane
+	for k in 4:
+		var zz := d + length * (k + 0.5) / 4.0
+		var sp := Geo.glow_sprite(mi, Color("#ffd27a"), 5.0, Vector3(x, world.height(x, -zz) + 1.6, -zz))
+		sp.modulate.a = 0.45
+	_objs.append({"kind": "beam", "node": mi, "x": x, "z": d + length, "z0": d, "z1": d + length, "r": 0.0})
+	for k in int(length / 9.0):
+		_add_shard(x, d + 6.0 + k * 9.0)
+
+
+func _has_gate_near(d: float) -> bool:
+	for o in _objs:
+		if o.kind == "gate" and absf(o.z - d) < 1.0:
+			return true
+	return false
+
+
+func _add_gate(d: float) -> void:
+	var g := Node3D.new()
+	g.position = Vector3(0, 0, -d)
+	add_child(g)
+	var R := 15.0
+	var y0 := 4.0
+	Geo.mi(g, Geo.torus(R, 0.9, 40), _m.gate, Vector3(0, y0, 0), Vector3(PI / 2, 0, 0))
+	Geo.mi(g, Geo.torus(R + 1.6, 0.25, 40), _m.gate, Vector3(0, y0, 0), Vector3(PI / 2, 0, 0))
+	for s in [-1.0, 1.0]:
+		var mx: float = s * (R + 5.0)
+		var mo := Node3D.new()
+		mo.position = Vector3(mx, world.height(mx, -d) + 9.0, 0)
+		g.add_child(mo)
+		Geo.mi(mo, Geo.box(4.0, 22.0, 2.4), _m.gate_obs)
+		Geo.mi(mo, Geo.box(1.0, 18.0, 2.5), _m.gate)
+	var inner := Geo.glow_sprite(g, Color("#ffcf6a"), R * 2.6, Vector3(0, y0, 0))
+	inner.modulate.a = 0.4
+	_objs.append({"kind": "gate", "node": g, "x": 0.0, "z": d, "r": 0.0, "passed": false})
+
+
+func _remove(o: Dictionary) -> void:
+	if is_instance_valid(o.node):
+		o.node.queue_free()
+	_objs.erase(o)
+
+
+func _update_objs(delta: float) -> void:
+	for o in _objs.duplicate():
+		var dz: float = o.z - dist  # metres ahead of the craft (negative = behind)
+		if dz < -30.0 and o.kind != "beam" or (o.kind == "beam" and dist > o.z1 + 30.0):
+			_remove(o)
+			continue
+		match o.kind:
+			"shard":
+				o.node.rotation.y += delta * 3.0
+				if absf(dz) < o.r and absf(o.x - _x) < o.r:
+					_collect(o)
+			"rock":
+				if absf(dz) < o.r * 0.8 + 0.6:
+					if absf(o.x - _x) < o.r + HALF_W * 0.85:
+						_hit(o)
+				elif dz < 0.0 and not o.passed:
+					o.passed = true
+					var gap: float = absf(o.x - _x) - o.r - HALF_W
+					if gap < 1.5 and gap > -0.2:
+						_skim()
+			"barrier":
+				if dz < 0.6 and not o.passed:
+					o.passed = true
+					if absf(_x - o.x) > o.gap / 2.0 - HALF_W * 0.7:
+						if flare_t > 0.0:
+							_smash(o)
+						else:
+							_hit(o)
+					elif absf(_x - o.x) > o.gap / 2.0 - HALF_W - 1.2:
+						_skim()
+			"drone":
+				o.phase += delta
+				o.x = clampf(o.x0 + sin(o.phase * 1.3) * 3.0, -LANE, LANE)
+				o.z -= 6.0 * delta  # drifts toward you
+				o.node.position = Vector3(o.x, FLY_Y + 0.3 + sin(o.phase * 2.0) * 0.5, -o.z)
+				o.node.rotation.z = sin(o.phase) * 0.3
+				if dz > 0.0 and dz < 34.0 and absf(o.x - _x) < 9.0:
+					drained = true
+					if flare_t <= 0.0:
+						sun -= 0.035 * delta
+				if absf(dz) < 1.6 and absf(o.x - _x) < o.r + HALF_W * 0.7:
+					if flare_t > 0.0:
+						_kill_drone(o)
+					else:
+						_kill_drone(o, false)
+						_hit(null)
+			"gate":
+				if dz < 0.0 and not o.passed:
+					o.passed = true
+					_gate()
+
+
+func _collect(o: Dictionary) -> void:
+	_remove(o)
+	run_shards += 1
+	sun = minf(1.0, sun + Rules.SHARD_SUN * (1.0 + stats[2] * 0.05))
+	flare = minf(1.0, flare + 0.025 * (2.0 if ship_id == "wraith" else 1.0))
+	Audio.play("shard", -6.0, 1.0 + minf(combo, 8) * 0.03)
+
+
+func _skim() -> void:
+	combo += 1
+	skims += 1
+	_combo_t = 3.0
+	var bonus := mini(combo, 5)
+	run_shards += bonus
+	sun = minf(1.0, sun + 0.01)
+	Audio.play("skim", -4.0, 1.0 + minf(combo, 6) * 0.05)
+	popup.emit("WINGTIP SKIM  x%d" % combo if combo > 1 else "WINGTIP SKIM", Color("#8ff8ff"))
+
+
+func _smash(o: Dictionary) -> void:
+	Audio.play("glass")
+	_burst(Vector3(_x, FLY_Y, -o.z), Color("#ff7fd0"))
+	_remove(o)
+	run_shards += 5
+	popup.emit("PRISM SMASHED  +5", Color("#ff9fe0"))
+	_shake = 0.4
+
+
+func _hit(o) -> void:
+	if _invuln > 0.0:
+		return
+	if flare_t > 0.0 and o != null:
+		Audio.play("boom", -3.0)
+		_burst(o.node.position if o.kind == "rock" else Vector3(_x, FLY_Y, -o.z), Color("#ffb060"))
+		_remove(o)
+		return
+	if hull > 0:
+		hull -= 1
+		_invuln = 1.4
+		_shake = 0.8
+		Audio.play("crash", -6.0, 1.3)
+		popup.emit("SHIELD HIT", Color("#ff6a5a"))
+		if o != null:
+			_burst(Vector3(_x, FLY_Y, _z), Color("#8ff8ff"))
+			_remove(o)
+		return
+	Audio.play("crash")
+	_burst(craft.position, Color("#ff8a3a"))
+	craft.visible = false
+	_shake = 1.2
+	_die("crash")
+
+
+func _kill_drone(o: Dictionary, reward := true) -> void:
+	Audio.play("boom", -2.0)
+	_burst(o.node.position, Color("#ff4050"))
+	_remove(o)
+	if reward:
+		kills += 1
+		run_shards += 3
+		sun = minf(1.0, sun + 0.02)
+		popup.emit("GLOAM DOWN  +3", Color("#ff8a8a"))
+
+
+func _gate() -> void:
+	gates += 1
+	sun = 1.0
+	flare = 1.0
+	Audio.play("gate")
+	var first := not Save.worlds_done.has(Save.world)
+	if first:
+		Save.worlds_done.append(Save.world)
+		Save.save_game()
+	run_shards += 50
+	gate_reached.emit(first)
+	_say("gate%d" % gates, "ORA: The Dawn Gate is open! The sun lifts again. Keep going, every metre lights up Haven.")
+	next_gate += _goal
+
+
+func _die(why: String) -> void:
+	state = "dead"
+	reason = why
+	fire_held = false
+	Audio.engine(0)
+	ended.emit(why)
+
+
+# ------------------------------------------------------------------ weapons
+
+func _shoot() -> void:
+	var guns: Array = _body().get_meta("guns", [])
+	if guns.is_empty():
+		guns = [Vector3(0, 0, -2)]
+	var p: Vector3 = _body().global_transform * (guns[_gun_i % guns.size()] as Vector3)
+	_gun_i += 1
+	_fire_cd = 0.11
+	heat += 0.065
+	if heat >= 1.0:
+		heat = 1.0
+		overheated = true
+	var b := MeshInstance3D.new()
+	b.mesh = Geo.box(0.12, 0.12, 2.2)
+	b.material_override = Geo.unshaded(Color(_body().get_meta("glow", Color("#8ff8ff"))), 4.0)
+	b.position = p
+	add_child(b)
+	_bolts.append({"node": b, "life": 1.4})
+	Audio.play("laser", -12.0, randf_range(0.95, 1.05))
+
+
+func _move_bolts(delta: float) -> void:
+	for b in _bolts.duplicate():
+		var n: MeshInstance3D = b.node
+		var step := 230.0 * delta
+		var from := n.position
+		n.position.z -= step
+		n.position.x += (_x - n.position.x) * 0.0
+		b.life -= delta
+		var hit := false
+		for o in _objs:
+			if o.kind != "drone":
+				continue
+			var c: Vector3 = o.node.position
+			if absf(c.x - from.x) < 2.0 and c.z < from.z + 1.0 and c.z > from.z - step - 1.0:
+				o.hp -= 1
+				_burst(Vector3(from.x, from.y, c.z + 1.0), Color("#ffd27a"), 6)
+				if o.hp <= 0:
+					_kill_drone(o)
+				hit = true
+				break
+		if hit or b.life <= 0.0:
+			n.queue_free()
+			_bolts.erase(b)
+
+
+func _burst(p: Vector3, col: Color, amount := 26) -> void:
+	var fx := CPUParticles3D.new()
+	fx.one_shot = true
+	fx.amount = amount
+	fx.lifetime = 0.9
+	fx.explosiveness = 0.95
+	fx.direction = Vector3(0, 1, 0)
+	fx.spread = 180
+	fx.initial_velocity_min = 6
+	fx.initial_velocity_max = 16
+	fx.gravity = Vector3(0, -9, 0)
+	fx.scale_amount_min = 0.25
+	fx.scale_amount_max = 0.6
+	var q := Geo.box(0.5, 0.5, 0.5)
+	fx.mesh = q
+	fx.material_override = Geo.unshaded(col, 3.0)
+	fx.position = p
+	add_child(fx)
+	fx.emitting = true
+	var flash := Geo.glow_sprite(self, col, 10.0, p)
+	var tw := create_tween()
+	tw.tween_property(flash, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(flash.queue_free)
+	get_tree().create_timer(1.5).timeout.connect(fx.queue_free)
