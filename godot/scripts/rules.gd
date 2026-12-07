@@ -36,7 +36,7 @@ static func upgrade_cost(level: int) -> int:
 
 ## Forward speed in m/s: faster crafts and further runs go quicker.
 static func speed(speed_stat: float, dist: float) -> float:
-	return 36.0 + speed_stat * 3.2 + minf(dist / 90.0, 34.0)
+	return 33.0 + speed_stat * 3.0 + minf(dist / 100.0, 30.0)
 
 
 ## How fast steering follows your thumb (higher = snappier).

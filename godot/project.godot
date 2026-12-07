@@ -29,6 +29,9 @@ enabled=PackedStringArray("res://addons/neon_ads/plugin.cfg")
 
 [input_devices]
 
+sensors/enable_accelerometer=true
+sensors/enable_gravity=true
+
 pointing/emulate_touch_from_mouse=true
 
 [rendering]

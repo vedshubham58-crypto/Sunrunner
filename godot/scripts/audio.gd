@@ -79,7 +79,7 @@ func refresh() -> void:
 func duck(on: bool) -> void:
 	_duck = on
 	RenderingServer.render_loop_enabled = not on
-	Engine.max_fps = 10 if on else 60
+	Engine.max_fps = 10 if on else 0
 	_music.stream_paused = on
 	if on:
 		_engine.stop()

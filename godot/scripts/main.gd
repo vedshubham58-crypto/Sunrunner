@@ -15,7 +15,8 @@ var _radio_tw: Tween
 
 func _ready() -> void:
 	get_viewport().physics_object_picking = false
-	Engine.max_fps = 60
+	Engine.max_fps = 0  # follow the screen's refresh (a 60 cap on top of vsync gives uneven frames)
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	run = Run.new()
 	add_child(run)
 	run.ended.connect(_on_ended)
@@ -551,6 +552,13 @@ func _build_hud() -> void:
 	hud.heat_m.offset_right = -30
 	hud.heat_m.offset_top = -38
 	hud.heat_m.offset_bottom = -26
+	# test builds: frame numbers, so a screenshot shows what is slow on a phone
+	if not OS.has_feature("store"):
+		hud.dbg = UI.label("", 16, "body", Color(1, 1, 1, 0.85), HORIZONTAL_ALIGNMENT_LEFT)
+		hud.dbg.position = Vector2(24, 175 + (0 if Save.no_ads else _banner_room() - 40))
+		hud.dbg.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+		hud.dbg.add_theme_constant_override("outline_size", 4)
+		screen.add_child(hud.dbg)
 	hud.hint = UI.label(("TILT TO STEER" if Save.tilt else "DRAG TO STEER") + "  |  SWIPE UP TO HOP", 22, "head", Color(1, 1, 1, 0.9))
 	hud.hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	hud.hint.offset_top = -560
@@ -707,6 +715,13 @@ func _process(_delta: float) -> void:
 		hud.tint.color = Color(1, 0, 0.1, 0.12 if run.drained else (0.1 if blink else 0.0))
 	hud.hint.visible = run.dist < 90 and Save.tutorial_done and run.base_d == 0.0
 	_tut_update()
+	if hud.has("dbg") and Engine.get_process_frames() % 20 == 0:
+		var rid := get_viewport().get_viewport_rid()
+		hud.dbg.text = "fps %d | cpu %.1f ms | gpu %.1f ms | draws %d | %s %dx%d" % [
+			Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+			RenderingServer.viewport_get_measured_render_time_gpu(rid),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+			["LOW", "MED", "HIGH"][run.gfx_level()], get_window().size.x, get_window().size.y]
 	run.steer_block = [hud.flare.get_global_rect().grow(16), hud.fire.get_global_rect().grow(16), hud.pause.get_global_rect()]
 
 

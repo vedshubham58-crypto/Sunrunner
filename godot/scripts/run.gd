@@ -77,11 +77,14 @@ var shots_fired := 0
 var base_d := 0.0           # where the real run began (after the guided flight)
 var hops := 0
 var flares_used := 0
+var _flick_t := 0
+var _flick_dy := 0.0
+var _flick_dx := 0.0
 var _hop_t := -1.0          # seconds into a Sky Hop (-1 = not hopping)
 var _hop_cd := 0.0
 var hop_y := 0.0            # how high above the flying line the craft is now
-const HOP_TIME := 1.1
-const HOP_HEIGHT := 9.0
+const HOP_TIME := 0.85
+const HOP_HEIGHT := 9.5
 var _flare_fx: CPUParticles3D
 var _goal := 3000.0
 
@@ -460,7 +463,15 @@ func _input(e: InputEvent) -> void:
 		var w := get_viewport().get_visible_rect().size.x
 		# a quick flick upwards = Sky Hop
 		var vh := get_viewport().get_visible_rect().size.y
-		if e.velocity.y < -vh * 1.6 and absf(e.velocity.y) > absf(e.velocity.x) * 1.4:
+		var now := Time.get_ticks_msec()
+		if now - _flick_t > 250 or e.relative.y > 0.0:
+			_flick_t = now
+			_flick_dy = 0.0
+			_flick_dx = 0.0
+		_flick_dy += e.relative.y
+		_flick_dx += absf(e.relative.x)
+		if _flick_dy < -vh * 0.05 and -_flick_dy > _flick_dx * 1.2:
+			_flick_dy = 0.0
 			hop()
 		if Save.tilt:
 			return
@@ -471,7 +482,10 @@ func _key_steer(delta: float) -> void:
 	if Save.tilt:
 		# tilt the phone: right edge down = fly right. Small tilts are ignored, about
 		# 25 degrees reaches the edge of the lane.
-		var ax := -Input.get_accelerometer().x
+		var g := Input.get_gravity()
+		if g.length_squared() < 0.01:
+			g = Input.get_accelerometer()
+		var ax := -g.x
 		var k := clampf(signf(ax) * maxf(0.0, absf(ax) - 0.4) / 3.8, -1.0, 1.0)
 		_target_x = lerpf(_target_x, k * LANE, 1.0 - exp(-10.0 * delta))
 	var k := Input.get_axis("ui_left", "ui_right")
@@ -630,9 +644,16 @@ func _play(delta: float) -> void:
 	var pitch := 0.0
 	if _hop_t >= 0.0:
 		_hop_t += delta
-		var k := _hop_t / HOP_TIME
-		hop_y = sin(PI * clampf(k, 0.0, 1.0)) * HOP_HEIGHT
-		pitch = cos(PI * clampf(k, 0.0, 1.0)) * 0.35
+		var k := clampf(_hop_t / HOP_TIME, 0.0, 1.0)
+		var rise := 0.25  # share of the hop spent going up
+		if k < rise:
+			var u := k / rise
+			hop_y = (1.0 - (1.0 - u) * (1.0 - u)) * HOP_HEIGHT  # fast up, easing into the top
+			pitch = 0.45 * (1.0 - u)
+		else:
+			var u := (k - rise) / (1.0 - rise)
+			hop_y = (1.0 - u * u) * HOP_HEIGHT  # hang a moment, then drop
+			pitch = -0.3 * u
 		if k >= 1.0:
 			_hop_t = -1.0
 			hop_y = 0.0
