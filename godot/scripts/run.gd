@@ -486,7 +486,7 @@ func _key_steer(delta: float) -> void:
 		var g := Input.get_gravity()
 		if g.length_squared() < 0.01:
 			g = Input.get_accelerometer()
-		var ax := -g.x
+		var ax := g.x
 		var k := clampf(signf(ax) * maxf(0.0, absf(ax) - 0.4) / 3.8, -1.0, 1.0)
 		_target_x = lerpf(_target_x, k * LANE, 1.0 - exp(-10.0 * delta))
 	var k := Input.get_axis("ui_left", "ui_right")

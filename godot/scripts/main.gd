@@ -693,7 +693,23 @@ func _round_button(text: String, col: Color) -> Button:
 	return b
 
 
+## Test builds: slow frames over the last 10 s (a hitch = a frame over 34 ms).
+var _hitches := 0
+var _worst_ms := 0.0
+var _hitch_t := 0.0
+
+
 func _process(_delta: float) -> void:
+	if run.state == "play" and not get_tree().paused:
+		var ms := _delta * 1000.0
+		if ms > 34.0:
+			_hitches += 1
+		_worst_ms = maxf(_worst_ms, ms)
+		_hitch_t += _delta
+		if _hitch_t > 10.0:
+			_hitch_t = 0.0
+			_hitches = 0
+			_worst_ms = 0.0
 	if hud.is_empty() or run.mode != "play":
 		return
 	hud.sun.value = run.sun
@@ -723,7 +739,8 @@ func _process(_delta: float) -> void:
 			Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
 			RenderingServer.viewport_get_measured_render_time_gpu(rid),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
-			["LOW", "MED", "HIGH"][run.gfx_level()], get_window().size.x, get_window().size.y]
+			["LOW", "MED", "HIGH"][run.gfx_level()], get_window().size.x, get_window().size.y] + \
+			"\nslow frames %d | worst %d ms (last 10 s)" % [_hitches, int(_worst_ms)]
 	run.steer_block = [hud.flare.get_global_rect().grow(16), hud.fire.get_global_rect().grow(16), hud.pause.get_global_rect()]
 
 
