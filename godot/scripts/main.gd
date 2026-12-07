@@ -39,6 +39,7 @@ func _ready() -> void:
 	cover.add_child(ll)
 	await get_tree().process_frame
 	await run.warm_up()
+	await _warm_up_ui()
 	cl.queue_free()
 	if Save.intro_seen:
 		go_menu()
@@ -806,6 +807,32 @@ func _pause() -> void:
 		run.finish()
 		go_score())
 	v.add_child(quit)
+
+
+## Draws every screen once behind the loading cover. The first time a screen is drawn,
+## its text has to be turned into font images and its panel shaders compiled; doing it
+## mid-game (e.g. the first PAUSE) showed up as a stutter.
+func _warm_up_ui() -> void:
+	for f in [go_menu, go_hangar, go_worlds, _build_hud]:
+		f.call()
+		await get_tree().process_frame
+	# pause and continue panels, with all their text sizes
+	var ov := _overlay()
+	var v: VBoxContainer = ov.get_meta("box")
+	v.add_child(UI.label("PAUSED", 44, "title", UI.GOLD))
+	v.add_child(UI.button("RESUME", "primary", 30, 96))
+	v.add_child(UI.button("END RUN", "normal", 24, 80))
+	v.add_child(UI.label("THE SUN HAS SET HULL BREACHED", 34, "title", UI.RED))
+	v.add_child(UI.label("0123456789 m | shards", 26, "bold"))
+	v.add_child(UI.button("CONTINUE - SUN +15 s (AD) AD LOADING...", "ad", 24, 100))
+	v.add_child(UI.label("RUN COMPLETE NEW BEST! DISTANCE 0123456789", 40, "title", UI.GOLD))
+	v.add_child(UI.label("0123456789 m", 60, "title"))
+	v.add_child(UI.label("WALL! TAP FLARE SKY HOP WINGTIP SKIM x0123456789 OVER THE TOP GLOAM DOWN +", 38, "title", UI.CYAN))
+	v.add_child(UI.label("FLARE READY USE FLARE NEXT TIME FLY GOLDEN LANES TO CHARGE PRISM SMASHED", 28, "title", UI.CYAN))
+	for k in 3:
+		await get_tree().process_frame
+	ov.queue_free()
+	hud = {}
 
 
 func _overlay() -> Control:
