@@ -44,8 +44,12 @@ func _ready() -> void:
 	main.run.fire_held = false
 	await _wait(5)
 	await _shot("tut3")
+	await _wait(20)
+	await _shot("tut3b")
 	main.run.use_flare()
-	await _wait(10)
+	await _wait(12)
+	await _shot("tut3c")
+	await _wait(80)
 	await _shot("tut4")
 	main.run.flare = 1.0
 	for f in 150:

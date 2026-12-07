@@ -582,7 +582,7 @@ const TUT := [
 	["lr", "STEER", "center"],
 	["up", "FLICK UP TO SKY HOP", "center"],
 	["down", "HOLD FIRE TO SHOOT", "fire"],
-	["down", "FLARE IS READY - TAP IT", "flare"],
+	["down", "WALL AHEAD! TAP FLARE TO SMASH IT", "flare"],
 ]
 var _tut_min_x := 0.0
 var _tut_max_x := 0.0
@@ -594,7 +594,8 @@ func _tut_step(i: int) -> void:
 		c.queue_free()
 	hud.tut_step = i
 	if i >= TUT.size():
-		var done := UI.label("YOU'RE READY, SUNRUNNER!", 30, "title", UI.GOLD)
+		var done := UI.wrap("FLARE DASH: charge it in the golden Sunbeam lanes and with shards, then smash through Prism walls.\nYOU'RE READY, SUNRUNNER!", 24, "head", UI.GOLD)
+		done.custom_minimum_size.x = 600
 		done.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 		done.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		done.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
@@ -602,11 +603,11 @@ func _tut_step(i: int) -> void:
 		tut.add_child(done)
 		Audio.play("gate", -8.0)
 		run.end_tutorial()
-		get_tree().create_timer(2.0).timeout.connect(func(): if is_instance_valid(done): done.queue_free())
+		get_tree().create_timer(4.0).timeout.connect(func(): if is_instance_valid(done): done.queue_free())
 		return
 	var st: Array = TUT[i]
 	if st[0] == "down" and st[2] == "flare":
-		run.flare = 1.0
+		run.tutorial_wall()
 	var box := UI.vbox(6)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tut.add_child(box)
@@ -658,7 +659,7 @@ func _tut_update() -> void:
 			if run.shots_fired >= 6:
 				_tut_step(3)
 		3:
-			if run.flares_used > 0:
+			if run.smashes > 0:
 				_tut_step(4)
 
 
@@ -675,7 +676,7 @@ func _round_button(text: String, col: Color) -> Button:
 	b.toggle_mode = true
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_override("font", UI.font("head"))
-	b.add_theme_font_size_override("font_size", 26)
+	b.add_theme_font_size_override("font_size", 22)
 	var n := UI.box(Color(0.03, 0.03, 0.08, 0.55), col, 95, 4)
 	n.corner_detail = 12
 	var pr := UI.box(Color(col.r, col.g, col.b, 0.45), col, 95, 5)
@@ -708,7 +709,7 @@ func _process(_delta: float) -> void:
 	hud.flare.modulate = Color(1.3, 1.2, 1.0) if run.flare >= 1.0 and int(Time.get_ticks_msec() / 300) % 2 == 0 else (Color.WHITE if run.flare >= 1.0 or run.flare_t > 0.0 else Color(1, 1, 1, 0.55))
 	hud.heat_m.value = run.heat
 	hud.fire.text = "HOT" if run.overheated else "FIRE"
-	hud.flare.text = "FLARE!" if run.flare >= 1.0 else "FLARE"
+	hud.flare.text = "DASH!" if run.flare_t > 0.0 else ("FLARE\nREADY" if run.flare >= 1.0 else "FLARE\n%d%%" % int(run.flare * 100))
 	if run.flare_t > 0.0:
 		hud.tint.color = Color(1, 0.75, 0.2, 0.07)
 	else:
@@ -742,7 +743,7 @@ func _input(e: InputEvent) -> void:
 				hud.fire.button_pressed = true
 			elif hud.flare.get_global_rect().grow(16).has_point(e.position):
 				if not run.use_flare():
-					_on_popup("FLARE CHARGING - FLY THE GOLDEN LANES", UI.GOLD)
+					_on_popup("FLY GOLDEN LANES TO CHARGE", UI.GOLD)
 				hud.flare.button_pressed = true
 				get_tree().create_timer(0.15).timeout.connect(func(): if hud.has("flare"): hud.flare.button_pressed = false)
 		elif e.index == _fire_finger:
@@ -756,6 +757,7 @@ func _on_popup(text: String, col: Color) -> void:
 		return
 	var p: Label = hud.pop
 	p.text = text
+	p.add_theme_font_size_override("font_size", 38 if text.length() <= 14 else 28)
 	p.add_theme_color_override("font_color", col)
 	p.modulate.a = 1.0
 	p.scale = Vector2.ONE

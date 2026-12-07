@@ -24,6 +24,7 @@ const BIOMES := {
 
 var biome: Dictionary
 var sun_amount := 1.0  # 1 = full daylight, 0 = the sun has set
+var _sky_amount := -1.0
 
 var _noise := FastNoiseLite.new()
 var _noise2 := FastNoiseLite.new()
@@ -106,9 +107,14 @@ func _make_env() -> void:
 func set_sun(amount: float) -> void:
 	sun_amount = clampf(amount, 0.0, 1.0)
 	var el := lerpf(-0.03, 0.11, sun_amount)
-	var dir := Vector3(0.0, el, -1.0).normalized()
-	_sky_mat.set_shader_parameter("sun_dir", dir)
-	_sky_mat.set_shader_parameter("dusk", 1.0 - sun_amount)
+	# Changing a sky uniform makes Godot redraw the sky's reflection cubemap. Doing that
+	# every frame was a hidden GPU cost all through a run, so the sky only updates
+	# when the sun has really moved (1 % steps; the change is invisible).
+	if absf(sun_amount - _sky_amount) >= 0.01 or sun_amount <= 0.0 or sun_amount >= 1.0 and _sky_amount < 1.0:
+		_sky_amount = sun_amount
+		var dir := Vector3(0.0, el, -1.0).normalized()
+		_sky_mat.set_shader_parameter("sun_dir", dir)
+		_sky_mat.set_shader_parameter("dusk", 1.0 - sun_amount)
 	# light comes from the sun's direction, never quite flat
 	var ld := Vector3(0.15, maxf(el, 0.1), -1.0).normalized()
 	_sun.basis = Basis.looking_at(-ld, Vector3.UP)

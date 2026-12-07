@@ -390,6 +390,7 @@ func start(test := false) -> void:
 	_hop_cd = 0.0
 	hop_y = 0.0
 	shots_fired = 0
+	smashes = 0
 	hops = 0
 	flares_used = 0
 	tutorial = not Save.tutorial_done
@@ -767,7 +768,9 @@ func _spawn() -> void:
 			_add_shard_line(d)
 			_next_row += 30.0
 			continue
-		if d - base_d > 220.0 and roll < 0.2 + diff * 0.12:
+		if d - base_d > 600.0 and flare >= 1.0 and roll < 0.12:
+			_add_barrier(d, diff, true)
+		elif d - base_d > 220.0 and roll < 0.2 + diff * 0.12:
 			_add_barrier(d, diff)
 		elif d - base_d > 480.0 and roll < 0.38 + diff * 0.12:
 			_add_drones(d, diff)
@@ -814,14 +817,17 @@ func _add_obstacles(d: float, diff: float, n: int) -> void:
 		_objs.append({"kind": "rock", "node": mi, "x": x, "z": z, "r": r, "passed": false})
 
 
-func _add_barrier(d: float, diff: float) -> void:
-	var gap := lerpf(8.0, 5.5, diff)
-	var gx := clampf(_safe_x, -LANE + gap, LANE - gap)
+## A Prism Barrier across the lane. Normally it has a gap to fly through; a [param full]
+## wall has none: smash it with a Flare Dash or Sky Hop over it.
+func _add_barrier(d: float, diff: float, full := false) -> void:
+	var gap := 0.0 if full else lerpf(8.0, 5.5, diff)
+	var gx := 0.0 if full else clampf(_safe_x, -LANE + gap, LANE - gap)
 	var g := Node3D.new()
 	g.position = Vector3(0, 0, -d)
 	add_child(g)
 	var h := 9.0
-	for seg in [[-LANE - 6.0, gx - gap / 2.0], [gx + gap / 2.0, LANE + 6.0]]:
+	var segs := [[-LANE - 6.0, LANE + 6.0]] if full else [[-LANE - 6.0, gx - gap / 2.0], [gx + gap / 2.0, LANE + 6.0]]
+	for seg in segs:
 		var a: float = seg[0]
 		var b: float = seg[1]
 		if b - a < 0.5:
@@ -832,7 +838,7 @@ func _add_barrier(d: float, diff: float) -> void:
 			Geo.mi(g, Geo.box(0.7, h + 1.0, 0.7), _m.post, Vector3(px, y0 + (h + 1.0) / 2.0, 0))
 			Geo.mi(g, Geo.box(0.18, h, 0.75), _m.post_light, Vector3(px, y0 + h / 2.0, 0))
 		Geo.mi(g, Geo.box(b - a, 0.3, 0.4), _m.post, Vector3((a + b) / 2.0, y0 + h, 0))
-	_objs.append({"kind": "barrier", "node": g, "x": gx, "z": d, "gap": gap, "r": 0.6, "passed": false})
+	_objs.append({"kind": "barrier", "node": g, "x": gx, "z": d, "gap": gap, "r": 0.6, "passed": false, "full": full, "warned": false})
 	# shards guide you through the gap
 	for k in 4:
 		_add_shard(gx, d - 18.0 + k * 6.0)
@@ -989,6 +995,14 @@ func _update_objs(delta: float) -> void:
 					if gap < 1.5 and gap > -0.2:
 						_skim()
 			"barrier":
+				if not o.warned and dz < 110.0 and dz > 0.0:
+					o.warned = true
+					if o.full and flare >= 1.0:
+						popup.emit("WALL! TAP FLARE", Color("#ffd27a"))
+					elif o.full:
+						popup.emit("WALL! SWIPE UP", Color("#8ff8ff"))
+					elif flare >= 1.0:
+						popup.emit("FLARE READY", Color("#ffd27a"))
 				if dz < 0.6 and not o.passed:
 					o.passed = true
 					if hop_y > 6.0:
@@ -997,6 +1011,9 @@ func _update_objs(delta: float) -> void:
 					elif absf(_x - o.x) > o.gap / 2.0 - HALF_W * 0.7:
 						if flare_t > 0.0:
 							_smash(o)
+						elif o.get("tut", false):
+							_smash(o)
+							popup.emit("USE FLARE NEXT TIME", Color("#ffd27a"))
 						else:
 							_hit(o)
 					elif absf(_x - o.x) > o.gap / 2.0 - HALF_W - 1.2:
@@ -1042,7 +1059,20 @@ func _skim() -> void:
 	popup.emit("WINGTIP SKIM  x%d" % combo if combo > 1 else "WINGTIP SKIM", Color("#8ff8ff"))
 
 
+var smashes := 0
+
+
+## Guided flight: a full wall ahead, to show what Flare Dash is for.
+func tutorial_wall() -> void:
+	flare = 1.0
+	var n := _objs.size()
+	_add_barrier(dist + 150.0, 0.0, true)
+	_objs[n].tut = true
+	_objs[n].warned = true
+
+
 func _smash(o: Dictionary) -> void:
+	smashes += 1
 	Audio.play("glass")
 	_burst(Vector3(_x, FLY_Y, -o.z), Color("#ff7fd0"))
 	_remove(o)
