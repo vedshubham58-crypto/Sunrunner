@@ -1202,7 +1202,7 @@ func _shoot() -> void:
 	var mf := Geo.glow_sprite(self, _m.bolt_col, 3.0, p)
 	get_tree().create_timer(0.06).timeout.connect(mf.queue_free)
 	_bolts.append({"node": b, "life": 1.1})
-	Audio.play("laser", -9.0, randf_range(0.95, 1.05))
+	Audio.play("laser", -15.0, randf_range(0.95, 1.05))
 
 
 func _move_bolts(delta: float) -> void:

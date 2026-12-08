@@ -11,12 +11,39 @@ var _track := ""
 var _duck := false
 
 
+## Mixing: effects and music go to their own buses. The music bus is gently pushed
+## down (a few dB, quickly back) whenever effects are loud, so explosions, gates and
+## lasers sit on top of the music instead of clashing with it, and a limiter on the
+## master bus stops loud moments from crackling on phone speakers.
+func _make_buses() -> void:
+	if AudioServer.get_bus_index("Music") != -1:
+		return
+	for b in ["SFX", "Music"]:
+		AudioServer.add_bus()
+		var i := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(i, b)
+		AudioServer.set_bus_send(i, "Master")
+	var music := AudioServer.get_bus_index("Music")
+	var duckc := AudioEffectCompressor.new()
+	duckc.sidechain = "SFX"
+	duckc.threshold = -24.0
+	duckc.ratio = 3.0
+	duckc.attack_us = 4000.0
+	duckc.release_ms = 260.0
+	AudioServer.add_bus_effect(music, duckc)
+	var lim := AudioEffectHardLimiter.new()
+	lim.ceiling_db = -1.0
+	AudioServer.add_bus_effect(0, lim)
+
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_make_buses()
 	for n in SFX:
 		_sfx[n] = load("res://audio/%s.ogg" % n)
 	for k in 10:
 		var p := AudioStreamPlayer.new()
+		p.bus = "SFX"
 		add_child(p)
 		_players.append(p)
 	_engine = AudioStreamPlayer.new()
@@ -24,8 +51,10 @@ func _ready() -> void:
 	es.loop = true
 	_engine.stream = es
 	_engine.volume_db = -80
+	_engine.bus = "SFX"
 	add_child(_engine)
 	_music = AudioStreamPlayer.new()
+	_music.bus = "Music"
 	add_child(_music)
 
 
@@ -48,7 +77,7 @@ func engine(level: float, pitch := 1.0) -> void:
 		return
 	if not _engine.playing:
 		_engine.play()
-	_engine.volume_db = linear_to_db(level) - 14.0
+	_engine.volume_db = linear_to_db(level) - 21.0  # a soft hum under the music
 	_engine.pitch_scale = pitch
 
 
@@ -63,7 +92,7 @@ func music(track: String) -> void:
 	var s: AudioStreamOggVorbis = load("res://audio/music_%s.ogg" % track)
 	s.loop = true
 	_music.stream = s
-	_music.volume_db = -9.0 if track == "run" else -7.0
+	_music.volume_db = -1.0 if track == "run" else -4.0
 	_music.play()
 
 
