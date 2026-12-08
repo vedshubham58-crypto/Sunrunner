@@ -25,10 +25,10 @@ func _init() -> void:
 		check(s.stats.size() == 4, "4 stats for " + s.id)
 	# worlds: shard milestones and gates
 	check(Rules.world_unlocked(0, 0, []), "Coral Dunes always open")
-	check(not Rules.world_unlocked(1, 4999, ["dunes"]), "Crystal Sea needs 5k shards")
+	check(not Rules.world_unlocked(1, 1999, ["dunes"]), "Crystal Sea needs 2k shards")
 	check(not Rules.world_unlocked(1, 9000, []), "Crystal Sea needs the Dunes gate")
-	check(Rules.world_unlocked(1, 5000, ["dunes"]), "Crystal Sea opens at 5k + gate")
-	check(Rules.WORLDS.map(func(w): return w.need) == [0, 5000, 15000, 35000, 70000], "world milestones")
+	check(Rules.world_unlocked(1, 2000, ["dunes"]), "Crystal Sea opens at 2k + gate")
+	check(Rules.WORLDS.map(func(w): return w.need) == [0, 2000, 6000, 15000, 30000], "world milestones")
 	# sun: a run without shards lasts about a minute, and a continue is about 15 s
 	var secs := 1.0 / Rules.drain(3.0, 0.0)
 	check(secs > 50.0 and secs < 80.0, "sun lasts ~1 min without shards (%.0f s)" % secs)
