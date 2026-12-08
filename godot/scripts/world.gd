@@ -80,6 +80,7 @@ func _make_env() -> void:
 	for k in ["zen", "up", "mid", "hor"]:
 		_sky_mat.set_shader_parameter(k, Color(biome[k]))
 	_sky_mat.set_shader_parameter("aurora", biome.get("aurora", 0.0))
+	_sky_mat.set_shader_parameter("cloud_tex", _cloud_tex())
 	var sky := Sky.new()
 	sky.sky_material = _sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
@@ -205,19 +206,16 @@ func _make_materials() -> void:
 	for c in biome.strata:
 		_strata_mats.append(Geo.lit(Color(c), 0.0, 0.95))
 	_crystal_mat = Geo.lit(Color(biome.crystal), 0.3, 0.1, Color(biome.crystal_glow), 0.9)
-	_crystal_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_crystal_mat.albedo_color.a = 0.9
 	_crystal_mat2 = _crystal_mat
 	if biome.has("crystal2"):
 		_crystal_mat2 = Geo.lit(Color(biome.crystal2), 0.3, 0.1, Color(biome.crystal2_glow), 0.9)
-		_crystal_mat2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_crystal_mat2.albedo_color.a = 0.9
 	if sea:
 		_water_mat = ShaderMaterial.new()
 		_water_mat.shader = load("res://scripts/water.gdshader")
 		for k in ["zen", "up", "mid", "hor"]:
 			_water_mat.set_shader_parameter(k, Color(biome[k]))
 		_water_mat.set_shader_parameter("aurora", biome.get("aurora", 0.0))
+		_water_mat.set_shader_parameter("cloud_tex", _cloud_tex())
 		_water_mat.set_shader_parameter("deep", Color(biome.deep))
 		_water_mat.set_shader_parameter("ripples", _wave_normal())
 		_water_mesh = PlaneMesh.new()
@@ -253,6 +251,28 @@ func _ripple_normal() -> ImageTexture:
 			img.set_pixel(i, j, Color(nv.x * 0.5 + 0.5, nv.y * 0.5 + 0.5, nv.z * 0.5 + 0.5))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
+
+
+static var _clouds: NoiseTexture2D
+
+
+## Cloud / aurora noise for the sky and water shaders (made once, shared).
+func _cloud_tex() -> Texture2D:
+	if _clouds == null:
+		var n := FastNoiseLite.new()
+		n.noise_type = FastNoiseLite.TYPE_VALUE_CUBIC
+		n.seed = 21
+		n.frequency = 0.0625
+		n.fractal_octaves = 4
+		n.fractal_lacunarity = 2.03
+		_clouds = NoiseTexture2D.new()
+		_clouds.noise = n
+		_clouds.width = 256
+		_clouds.height = 256
+		_clouds.seamless = true
+		_clouds.normalize = true
+		_clouds.generate_mipmaps = true
+	return _clouds
 
 
 ## Soft, even wave pattern for the sea (seamless noise turned into a normal map).

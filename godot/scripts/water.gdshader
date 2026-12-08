@@ -24,11 +24,11 @@ void fragment() {
 	vec3 v = normalize(wpos - cam);
 	vec3 r = reflect(v, n);
 	r.y = abs(r.y);
-	vec3 sky = min(sky_col(r, TIME), vec3(1.1)); // no blinding sun disc in the water
-	float fres = 0.25 + 0.75 * pow(1.0 - clamp(-v.y, 0.0, 1.0), 4.0);
+	vec3 sky = min(sky_col(r, TIME), vec3(0.8)) * 0.75; // softer than the sky itself, no blinding sun in the water
+	float fres = 0.15 + 0.65 * pow(1.0 - clamp(-v.y, 0.0, 1.0), 5.0);
 	vec3 c = mix(deep.rgb * (1.0 - dusk * 0.7), sky, fres);
 	// gold path of light on the water towards the sun
 	float g = pow(max(dot(r, normalize(sun_dir)), 0.0), 220.0);
-	c += vec3(1.2, 0.8, 0.45) * g * (1.0 - dusk * 0.8);
+	c += vec3(0.7, 0.45, 0.25) * g * (1.0 - dusk * 0.8);
 	ALBEDO = c;
 }

@@ -9,11 +9,11 @@ const STAT_NAMES := ["SPEED", "HANDLING", "SOLAR", "SHIELD"]
 ## The five chapters. A world opens when the shard total reaches [code]need[/code]
 ## AND the Dawn Gate of the world before it was reached once ([code]goal[/code] metres).
 const WORLDS := [
-	{"id": "dunes", "name": "CORAL DUNES", "need": 0, "goal": 3000, "ready": true},
-	{"id": "crystal", "name": "CRYSTAL SEA", "need": 2000, "goal": 3500, "ready": true},
-	{"id": "canyons", "name": "GLASS CANYONS", "need": 6000, "goal": 4000, "ready": false},
-	{"id": "storm", "name": "STORM MESAS", "need": 15000, "goal": 4500, "ready": false},
-	{"id": "sunwell", "name": "THE SUNWELL", "need": 30000, "goal": 5000, "ready": false},
+	{"id": "dunes", "name": "CORAL DUNES", "district": "Harbour District", "need": 0, "goal": 3000, "ready": true},
+	{"id": "crystal", "name": "CRYSTAL SEA", "district": "Glass Market", "need": 2000, "goal": 3500, "ready": true},
+	{"id": "canyons", "name": "GLASS CANYONS", "district": "Old Quarter", "need": 6000, "goal": 4000, "ready": false},
+	{"id": "storm", "name": "STORM MESAS", "district": "Sky Towers", "need": 15000, "goal": 4500, "ready": false},
+	{"id": "sunwell", "name": "THE SUNWELL", "district": "Heartlight", "need": 30000, "goal": 5000, "ready": false},
 ]
 
 ## Sunlight (0..1) given back by one sun shard, and by a continue.
@@ -73,6 +73,11 @@ static func world_unlocked(i: int, total: int, done: Array) -> bool:
 	return total >= WORLDS[i].need and done.has(WORLDS[i - 1].id)
 
 
-## How much of Haven is lit again, 0..100: shards bring power back, Dawn Gates whole districts.
+## How much of Haven is lit again, 0..100. Haven has five districts: each world's
+## Dawn Gate relights one (20 %), and shards bring up to 19 % of the next one, so the
+## city is only whole after The Sunwell relights the Heartlight.
 static func haven_percent(total: int, done: Array) -> int:
-	return clampi(int(total / 1500.0) + done.size() * 12, 0, 100)
+	var d := done.size()
+	if d >= WORLDS.size():
+		return 100
+	return clampi(d * 20 + mini(19, int(total / 500.0)), 0, 99)

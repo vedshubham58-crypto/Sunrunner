@@ -1155,7 +1155,11 @@ func _gate() -> void:
 		Save.save_game()
 	run_shards += 50
 	gate_reached.emit(first)
-	_say("gate%d" % gates, "ORA: The Dawn Gate is open! The sun lifts again. Keep going, every metre lights up Haven.")
+	if first:
+		var w: Dictionary = Rules.WORLDS[Rules.world_index(Save.world)]
+		_say("gate%d" % gates, "ORA: You did it! The Dawn Gate is open and the %s of Haven is lit again. Keep flying!" % w.district)
+	else:
+		_say("gate%d" % gates, "ORA: The Dawn Gate is open! The sun lifts again. Keep going, every metre lights up Haven.")
 	next_gate += _goal
 
 

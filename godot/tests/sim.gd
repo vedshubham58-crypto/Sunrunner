@@ -36,7 +36,8 @@ func _init() -> void:
 	check(cont > 13.0 and cont < 20.0, "continue gives ~15 s (%.1f s)" % cont)
 	check(Rules.shield_hits(2.0) == 1 and Rules.shield_hits(5.0) == 2, "shield hits")
 	check(Rules.speed(5.0, 3000.0) > Rules.speed(3.0, 0.0), "speed grows")
-	check(Rules.haven_percent(0, []) == 0 and Rules.haven_percent(10 ** 7, []) == 100, "haven percent range")
+	check(Rules.haven_percent(0, []) == 0 and Rules.haven_percent(10 ** 7, []) == 19 and Rules.haven_percent(9000, ["dunes"]) == 38, "haven: shards light 19 %, each Dawn Gate a district")
+	check(Rules.haven_percent(0, ["dunes", "crystal", "canyons", "storm", "sunwell"]) == 100, "haven whole after the Sunwell")
 	# ads: never in the first runs, at most 1 in 3
 	check(Rules.FIRST_AD_AFTER_RUNS >= 3 and Rules.RUNS_PER_INTERSTITIAL >= 3, "interstitial pacing")
 	# every craft builds, with engines and guns

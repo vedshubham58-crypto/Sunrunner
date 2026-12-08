@@ -6,8 +6,15 @@ extends Node
 func _ready() -> void:
 	Save.tutorial_done = true
 	Save.graphics = 2
+	if OS.get_environment("WORLD") != "":
+		Save.world = OS.get_environment("WORLD")
 	var run := Run.new()
 	add_child(run)
+	var pe = load("res://tests/probe_early.gd").new()
+	var pl = load("res://tests/probe_late.gd").new()
+	pl.early = pe
+	add_child(pe)
+	add_child(pl)
 	if OS.get_environment("NOWARM") == "":
 		await run.warm_up()
 	run.start()
@@ -15,6 +22,7 @@ func _ready() -> void:
 	run.hull = 999
 	var last := Time.get_ticks_usec()
 	var spikes: Array = []
+	var proc_sum := 0.0
 	var chunks_before := 0
 	for f in 2400:
 		run.fire_held = f % 30 < 15
@@ -28,6 +36,7 @@ func _ready() -> void:
 		var dt := now - last
 		last = now
 		if f > 60:
+			proc_sum += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 			spikes.append([dt, f, int(run.dist), run._objs.size() - objs_before, run.world._chunks.size() != ch])
 		if f % 400 == 0:
 			var rs := RenderingServer
@@ -40,8 +49,11 @@ func _ready() -> void:
 	var tot := 0
 	for s in spikes:
 		tot += s[0]
-	print("avg ms %.1f" % (tot / 1000.0 / spikes.size()))
+	print("avg ms %.1f  avg process ms %.2f" % [tot / 1000.0 / spikes.size(), proc_sum / spikes.size()])
 	for s in spikes.slice(0, 12):
 		print("spike %.1f ms frame %d d=%d newobjs=%d newchunk=%s" % [s[0] / 1000.0, s[1], s[2], s[3], s[4]])
 	print(run.prof)
+	var ss: Array = pl.samples.slice(100)
+	ss.sort()
+	print("scene process us: median %d  p90 %d  max %d" % [ss[ss.size() / 2], ss[int(ss.size() * 0.9)], ss[-1]])
 	get_tree().quit()

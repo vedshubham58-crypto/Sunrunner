@@ -240,6 +240,9 @@ func go_menu() -> void:
 	v.add_child(row3)
 	if not OS.has_feature("store"):
 		v.add_child(UI.label("Test build  |  ads: %s" % Ads.status(), 16, "body", UI.DIM))
+		var pt := UI.button("SPEED TEST (40 s)", "normal", 18, 56)
+		pt.pressed.connect(perf_test)
+		v.add_child(pt)
 	if Ads.privacy_options_required():
 		var pr := UI.button("PRIVACY CHOICES", "normal", 18, 56)
 		pr.pressed.connect(Ads.show_privacy_options)
@@ -467,6 +470,7 @@ func start_run(test := false, ship := "") -> void:
 		run.set_ship(Save.ship)
 	_score_doubled = false
 	_banked = false
+	_victory = ""
 	run.start(test)
 	Audio.music("run")
 	_build_hud()
@@ -718,6 +722,67 @@ func _round_button(text: String, col: Color) -> Button:
 	return b
 
 
+## Test builds only: flies for ~30 s and switches one graphics feature off at a time
+## (never kept off), measuring fps for each, so a phone screenshot shows which
+## part of the picture costs the most on that phone.
+func perf_test() -> void:
+	start_run()
+	run.base_d = 0.0
+	var w: World = run.world
+	var vp := get_viewport()
+	var scale0 := vp.scaling_3d_scale
+	var steps := [
+		["everything on", func(on): pass],
+		["no glow", func(on): w._env.glow_enabled = on],
+		["no shadows", func(on): w._sun.shadow_enabled = on],
+		["no fog", func(on): w._env.fog_enabled = on],
+		["no colour grade", func(on): w._env.adjustment_enabled = on],
+		["half resolution", func(on): vp.scaling_3d_scale = scale0 if on else scale0 * 0.5],
+		["no scenery", func(on):
+			for c in w._chunks.values():
+				for k in c.get_children():
+					k.visible = on],
+		["no sky (flat colour)", func(on): w._env.background_mode = Environment.BG_SKY if on else Environment.BG_COLOR],
+	]
+	var res: Array = []
+	for st in steps:
+		st[1].call(false)
+		var t0 := Time.get_ticks_msec()
+		var frames := 0
+		while Time.get_ticks_msec() - t0 < 4500:
+			run._invuln = 99.0
+			run.hull = maxi(run.hull, 1)
+			run.sun = 1.0
+			await get_tree().process_frame
+			if run.state != "play":
+				break
+			if Time.get_ticks_msec() - t0 > 1500:  # skip the switch moment (a shader may recompile)
+				frames += 1
+		var secs := (Time.get_ticks_msec() - t0 - 1500) / 1000.0
+		res.append("%s: %d fps" % [st[0], int(frames / maxf(secs, 0.1))])
+		st[1].call(true)
+		if run.state != "play":
+			break
+	run.reason = "quit"
+	run.finish()
+	_clear()
+	_shade(0.4, 0.9)
+	var v := _frame(80, 140)
+	v.add_child(UI.label("SPEED TEST", 40, "title", UI.GOLD))
+	v.add_child(UI.label("%s  |  %dx%d  |  %s" % [Rules.WORLDS[Rules.world_index(Save.world)].name, get_window().size.x, get_window().size.y,
+		["LOW", "MED", "HIGH"][run.gfx_level()]], 20, "body", UI.DIM))
+	var p := UI.panel()
+	v.add_child(p)
+	var pv := UI.vbox(8)
+	p.add_child(pv)
+	for r in res:
+		pv.add_child(UI.label(r, 26, "head", UI.TEXT, HORIZONTAL_ALIGNMENT_LEFT))
+	v.add_child(UI.wrap("Please send a screenshot of this screen.", 22, "body", UI.CYAN))
+	var b := UI.button("MENU", "primary", 28, 90)
+	b.pressed.connect(go_menu)
+	v.add_child(b)
+
+
 ## Test builds: slow frames over the last 10 s (a hitch = a frame over 34 ms).
 var _hitches := 0
 var _worst_ms := 0.0
@@ -760,8 +825,9 @@ func _process(_delta: float) -> void:
 	_tut_update()
 	if hud.has("dbg") and Engine.get_process_frames() % 20 == 0:
 		var rid := get_viewport().get_viewport_rid()
-		hud.dbg.text = "fps %d | cpu %.1f ms | gpu %.1f ms | draws %d | %s %dx%d" % [
+		hud.dbg.text = "fps %d | code %.1f ms | draw %.1f ms | gpu %.1f ms | draws %d | %s %dx%d" % [
 			Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+			RenderingServer.viewport_get_measured_render_time_cpu(rid),
 			RenderingServer.viewport_get_measured_render_time_gpu(rid),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			["LOW", "MED", "HIGH"][run.gfx_level()], get_window().size.x, get_window().size.y] + \
@@ -823,8 +889,61 @@ func _on_radio(text: String) -> void:
 	_radio_tw.tween_property(hud.radio, "modulate:a", 0.0, 0.5)
 
 
+var _victory := ""  # world whose Dawn Gate was opened for the first time this run
+
+
 func _on_gate(first: bool) -> void:
 	_on_popup("DAWN GATE  +50", UI.GOLD)
+	if not first:
+		return
+	_victory = Save.world
+	# big moment mid-flight: chapter complete banner with gold sparks
+	var i := Rules.world_index(Save.world)
+	var w: Dictionary = Rules.WORLDS[i]
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	box.position.y = 520
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.add_child(box)
+	for l in [UI.label("CHAPTER %d COMPLETE" % (i + 1), 40, "title", UI.GOLD), UI.label("%s of Haven relit" % w.district, 26, "head", UI.TEXT)]:
+		l.add_theme_color_override("font_outline_color", Color("#3a1206"))
+		l.add_theme_constant_override("outline_size", 10)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(l)
+	_sparks(screen, Vector2(360, 560))
+	box.modulate.a = 0.0
+	box.scale = Vector2(0.7, 0.7)
+	var tw := box.create_tween()
+	tw.tween_property(box, "modulate:a", 1.0, 0.3)
+	tw.parallel().tween_property(box, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(2.6)
+	tw.tween_property(box, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(box.queue_free)
+
+
+## Burst of gold sparks for victories.
+func _sparks(parent: Control, at: Vector2) -> void:
+	var p := CPUParticles2D.new()
+	p.position = at
+	p.amount = 90
+	p.one_shot = true
+	p.explosiveness = 0.9
+	p.lifetime = 1.8
+	p.direction = Vector2(0, -1)
+	p.spread = 180.0
+	p.initial_velocity_min = 180.0
+	p.initial_velocity_max = 520.0
+	p.gravity = Vector2(0, 420)
+	p.scale_amount_min = 3.0
+	p.scale_amount_max = 7.0
+	var g := Gradient.new()
+	g.set_color(0, Color("#fff2b0"))
+	g.set_color(1, Color(1.0, 0.55, 0.15, 0.0))
+	p.color_ramp = g
+	parent.add_child(p)
+	p.emitting = true
+	get_tree().create_timer(2.5).timeout.connect(p.queue_free)
 
 
 func _pause() -> void:
@@ -978,15 +1097,23 @@ func go_score() -> void:
 	_shade(0.1, 0.92)
 	var v := _frame(70, 140)
 	var title := "RUN COMPLETE"
-	match run.reason:
-		"sunset":
-			title = "THE SUN HAS SET"
-		"crash":
-			title = "HULL BREACHED"
+	if _victory != "":
+		title = "VICTORY"
+	else:
+		match run.reason:
+			"sunset":
+				title = "THE SUN HAS SET"
+			"crash":
+				title = "HULL BREACHED"
 	var tl := UI.label(title, 40, "title", UI.GOLD)
 	tl.add_theme_color_override("font_outline_color", Color("#3a1206"))
 	tl.add_theme_constant_override("outline_size", 10)
 	v.add_child(tl)
+	if _victory != "":
+		var vi := Rules.world_index(_victory)
+		var vw: Dictionary = Rules.WORLDS[vi]
+		v.add_child(UI.label("CHAPTER %d COMPLETE: %s" % [vi + 1, vw.name], 24, "head", UI.TEXT))
+		_sparks(screen, Vector2(360, 150))
 	if run.test_fly:
 		v.add_child(UI.label("TEST FLIGHT: %s" % Ships.LIST[Ships.index_of(run.ship_id)].name, 22, "head", UI.CYAN))
 	v.add_child(UI.spacer(0, true))
@@ -1011,6 +1138,8 @@ func go_score() -> void:
 		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(a)
 		grid.add_child(UI.label(row[1], 26, "bold", UI.TEXT, HORIZONTAL_ALIGNMENT_RIGHT))
+	if _victory != "":
+		pv.add_child(UI.label("%s relit!" % Rules.WORLDS[Rules.world_index(_victory)].district, 26, "head", UI.GOLD))
 	pv.add_child(UI.label("Haven restored: %d%%" % Rules.haven_percent(Save.total, Save.worlds_done), 22, "head", Color("#ffe2b8")))
 	# a world that just opened: say so, with a button straight there
 	for i in Rules.WORLDS.size():
@@ -1025,6 +1154,7 @@ func go_score() -> void:
 			np.add_child(nv)
 			nv.add_child(UI.label("NEW WORLD UNLOCKED", 22, "head", UI.CYAN))
 			nv.add_child(UI.label("CHAPTER %d: %s" % [i + 1, nw.name], 30, "title", UI.TEXT))
+			nv.add_child(UI.wrap("Haven can only be whole again when The Sunwell relights the Heartlight. The Dawn Gate's light points the way, across the %s." % nw.name.capitalize(), 18, "body", UI.DIM))
 			var go := UI.button("FLY THERE", "primary", 26, 84)
 			var id: String = nw.id
 			go.pressed.connect(func(): switch_world(id, go_menu))

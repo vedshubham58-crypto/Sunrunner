@@ -66,8 +66,9 @@ func _ready() -> void:
 	await _shot("continue")
 	main.screen.queue_free()
 	main.screen = null
+	main._victory = "dunes"
 	main.go_score()
-	await _wait(60)
+	await _wait(30)
 	await _shot("score")
 	main.start_run()
 	await _wait(30)
@@ -78,6 +79,12 @@ func _ready() -> void:
 	main.start_run()
 	await _wait(60)
 	await _shot("hud_crystal")
+	main._on_gate(true)
+	await _wait(25)
+	await _shot("victory_banner")
+	await main.perf_test()
+	await _wait(10)
+	await _shot("perf_test")
 	get_tree().quit()
 
 
