@@ -825,12 +825,12 @@ func _process(_delta: float) -> void:
 	_tut_update()
 	if hud.has("dbg") and Engine.get_process_frames() % 20 == 0:
 		var rid := get_viewport().get_viewport_rid()
-		hud.dbg.text = "fps %d | code %.1f ms | draw %.1f ms | gpu %.1f ms | draws %d | %s %dx%d" % [
+		hud.dbg.text = "fps %d | code %.1f ms | draw %.1f ms | gpu %.1f ms | draws %d | %s %dx%d 3d %d%%" % [
 			Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
 			RenderingServer.viewport_get_measured_render_time_cpu(rid),
 			RenderingServer.viewport_get_measured_render_time_gpu(rid),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
-			["LOW", "MED", "HIGH"][run.gfx_level()], get_window().size.x, get_window().size.y] + \
+			["LOW", "MED", "HIGH"][run.gfx_level()], get_window().size.x, get_window().size.y, int(run.res_factor * 100)] + \
 			"\nslow frames %d | worst %d ms (last 10 s)" % [_hitches, int(_worst_ms)]
 	run.steer_block = [hud.flare.get_global_rect().grow(16), hud.fire.get_global_rect().grow(16), hud.pause.get_global_rect()]
 

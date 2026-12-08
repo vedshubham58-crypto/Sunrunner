@@ -324,6 +324,7 @@ func set_world(id: String) -> void:
 	world.setup(id)
 	_make_lane_meshes()
 	apply_gfx()
+	world.set_res(res_factor)
 
 
 func set_ship(id: String) -> void:
@@ -575,7 +576,44 @@ func use_flare() -> bool:
 
 # ------------------------------------------------------------------ frame
 
+## Auto resolution (Shubham's choice, 2026-12-08): phones that keep up draw the 3D at
+## the full size of their graphics level. Only when frames are slow (under ~50 fps for
+## 2 s) is the 3D drawn a little smaller, step by step, never below 55 % of it; when
+## the phone has room again it climbs back. Buttons and text are never affected.
+var res_factor := 1.0
+var _res_acc := 0.0
+var _res_n := 0
+var _res_t := 0.0
+var _res_wait := 0.0
+
+
+func _auto_res(real_delta: float) -> void:
+	_res_wait -= real_delta
+	_res_acc += real_delta
+	_res_n += 1
+	_res_t += real_delta
+	if _res_t < 2.0:
+		return
+	var avg := _res_acc / _res_n
+	_res_acc = 0.0
+	_res_n = 0
+	_res_t = 0.0
+	if _res_wait > 0.0:
+		return
+	var f := res_factor
+	if avg > 0.02:
+		f = maxf(0.55, res_factor - (0.1 if avg > 0.033 else 0.05))
+	elif avg < 0.0145:
+		f = minf(1.0, res_factor + 0.05)
+	if f != res_factor:
+		_res_wait = 4.0 if f > res_factor else 1.5  # climb back slowly, step down quickly
+		res_factor = f
+		world.set_res(res_factor)
+
+
 func _process(delta: float) -> void:
+	if mode == "play" and state == "play":
+		_auto_res(delta)
 	delta = minf(delta, 0.05)
 	_t += delta
 	match mode:

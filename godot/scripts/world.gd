@@ -795,7 +795,8 @@ func _exit_tree() -> void:
 ## Graphics level: 0 low, 1 medium, 2 high (render size, shadows, glow, view distance).
 func apply_gfx(level: int) -> void:
 	var vp := get_viewport()
-	vp.scaling_3d_scale = [0.6, 0.72, 0.85][level]
+	_base_scale = [0.6, 0.72, 0.85][level]
+	vp.scaling_3d_scale = _base_scale * _res
 	vp.msaa_3d = Viewport.MSAA_2X if level == 2 else Viewport.MSAA_DISABLED
 	_sun.shadow_enabled = level >= 1
 	_sun.directional_shadow_max_distance = 45.0 if level == 1 else 70.0
@@ -803,6 +804,16 @@ func apply_gfx(level: int) -> void:
 	for i in 7:
 		_env.set_glow_level(i, 1.0 if level >= 1 and (i == 2 or i == 3 or (level == 2 and i == 4)) else 0.0)
 	AHEAD = 3 if level == 0 else (4 if level == 1 else 5)
+
+
+var _base_scale := 0.85
+var _res := 1.0
+
+
+## Auto resolution: share of the graphics level's 3D size (see Run._auto_res).
+func set_res(f: float) -> void:
+	_res = f
+	get_viewport().scaling_3d_scale = _base_scale * _res
 
 
 func follow_sun(target: Vector3) -> void:
