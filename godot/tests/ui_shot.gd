@@ -11,6 +11,7 @@ func _ready() -> void:
 	Save.total = 9100
 	Save.best = 2140
 	Save.runs = 4
+	Save.worlds_done = ["dunes"]  # Crystal Sea is open: shows PLAY and the unlock card
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	main.go_intro()
@@ -71,6 +72,12 @@ func _ready() -> void:
 	main.start_run()
 	await _wait(30)
 	await _shot("fly_again")
+	await main.switch_world("crystal", main.go_worlds)
+	await _wait(30)
+	await _shot("worlds_crystal")
+	main.start_run()
+	await _wait(60)
+	await _shot("hud_crystal")
 	get_tree().quit()
 
 

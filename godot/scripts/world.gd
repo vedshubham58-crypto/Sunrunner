@@ -20,9 +20,24 @@ const BIOMES := {
 		"crystal": "#86e6ff", "crystal_glow": "#1590b8",
 		"sun": "#ffc890", "sun_energy": 2.0, "ambient": "#ffc0a0",
 	},
+	# Chapter 2: a mirror-flat sea under a cold violet twilight with an aurora,
+	# forests of giant crystal spires standing in the water, ice shelves far out.
+	"crystal": {
+		"name": "CRYSTAL SEA", "chapter": 2, "sea": true, "aurora": 1.0,
+		"zen": "#06142e", "up": "#1c3a72", "mid": "#7a64c4", "hor": "#ffc8b4",
+		"fog": "#8a9ad6", "fog_density": 0.0032,
+		"low": "#24345e", "slope": "#8fb0e6", "crest": "#eef4ff",
+		"strata": ["#bfe2ff", "#8fc4f2", "#e6f4ff", "#6fa6e0", "#d2ecff", "#a6d0f6", "#f4faff"],
+		"crystal": "#9ee9ff", "crystal_glow": "#2a8cff",
+		"crystal2": "#e2b4ff", "crystal2_glow": "#a04cff",
+		"deep": "#0c1438",
+		"sun": "#ffe0c8", "sun_energy": 1.7, "ambient": "#a8bcff",
+	},
 }
 
 var biome: Dictionary
+var biome_id := "dunes"
+var sea := false           # a water world: props stand in the sea, ground is far-out ice
 var sun_amount := 1.0  # 1 = full daylight, 0 = the sun has set
 var _sky_amount := -1.0
 
@@ -35,13 +50,19 @@ var _sun: DirectionalLight3D
 var _ground_mat: StandardMaterial3D
 var _strata_mats: Array = []
 var _crystal_mat: StandardMaterial3D
+var _crystal_mat2: StandardMaterial3D
+var _water_mat: ShaderMaterial
+var _water_mesh: PlaneMesh
+var _motes: CPUParticles3D
 var _obsid: StandardMaterial3D
 var _glyph: StandardMaterial3D
 var _rng := RandomNumberGenerator.new()
 
 
 func setup(biome_id := "dunes") -> void:
-	biome = BIOMES.get(biome_id, BIOMES.dunes)
+	self.biome_id = biome_id if BIOMES.has(biome_id) else "dunes"
+	biome = BIOMES[self.biome_id]
+	sea = biome.get("sea", false)
 	_noise.seed = 7
 	_noise.frequency = 0.009
 	_noise2.seed = 11
@@ -58,6 +79,7 @@ func _make_env() -> void:
 	_sky_mat.shader = load("res://scripts/sky.gdshader")
 	for k in ["zen", "up", "mid", "hor"]:
 		_sky_mat.set_shader_parameter(k, Color(biome[k]))
+	_sky_mat.set_shader_parameter("aurora", biome.get("aurora", 0.0))
 	var sky := Sky.new()
 	sky.sky_material = _sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
@@ -74,6 +96,10 @@ func _make_env() -> void:
 	_env.fog_light_color = Color(biome.fog)
 	_env.fog_density = biome.fog_density
 	_env.fog_sky_affect = 0.0
+	if sea:
+		# low sea mist: thicker near the water
+		_env.fog_height = 4.0
+		_env.fog_height_density = 0.035
 	_env.glow_enabled = true
 	_env.glow_intensity = 0.35
 	_env.glow_strength = 1.0
@@ -100,7 +126,46 @@ func _make_env() -> void:
 	fill.light_energy = 0.35
 	fill.rotation_degrees = Vector3(-40, 160, 0)
 	add_child(fill)
+	if sea:
+		_make_motes()
 	set_sun(1.0)
+
+
+## Crystal dust glinting in the air around the craft (Crystal Sea weather).
+func _make_motes() -> void:
+	_motes = CPUParticles3D.new()
+	_motes.amount = 70
+	_motes.lifetime = 3.5
+	_motes.preprocess = 3.5
+	_motes.local_coords = false
+	_motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_motes.emission_box_extents = Vector3(30, 9, 45)
+	_motes.direction = Vector3(0.3, 1, 0)
+	_motes.spread = 40.0
+	_motes.initial_velocity_min = 0.3
+	_motes.initial_velocity_max = 1.2
+	_motes.gravity = Vector3(0, 0.15, 0)
+	_motes.scale_amount_min = 0.03
+	_motes.scale_amount_max = 0.08
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 0))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.3, Color(1, 1, 1, 1))
+	g.add_point(0.7, Color(1, 1, 1, 1))
+	_motes.color_ramp = g
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	m.albedo_color = Color(0.5, 0.7, 1.1, 0.8)
+	m.albedo_texture = Geo.radial(Color.WHITE, 32)
+	q.material = m
+	_motes.mesh = q
+	add_child(_motes)
 
 
 ## Moves the sun: 1 = high-ish golden hour, 0 = just under the horizon.
@@ -115,6 +180,9 @@ func set_sun(amount: float) -> void:
 		var dir := Vector3(0.0, el, -1.0).normalized()
 		_sky_mat.set_shader_parameter("sun_dir", dir)
 		_sky_mat.set_shader_parameter("dusk", 1.0 - sun_amount)
+		if _water_mat:
+			_water_mat.set_shader_parameter("sun_dir", dir)
+			_water_mat.set_shader_parameter("dusk", 1.0 - sun_amount)
 	# light comes from the sun's direction, never quite flat
 	var ld := Vector3(0.15, maxf(el, 0.1), -1.0).normalized()
 	_sun.basis = Basis.looking_at(-ld, Vector3.UP)
@@ -139,6 +207,22 @@ func _make_materials() -> void:
 	_crystal_mat = Geo.lit(Color(biome.crystal), 0.3, 0.1, Color(biome.crystal_glow), 0.9)
 	_crystal_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_crystal_mat.albedo_color.a = 0.9
+	_crystal_mat2 = _crystal_mat
+	if biome.has("crystal2"):
+		_crystal_mat2 = Geo.lit(Color(biome.crystal2), 0.3, 0.1, Color(biome.crystal2_glow), 0.9)
+		_crystal_mat2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_crystal_mat2.albedo_color.a = 0.9
+	if sea:
+		_water_mat = ShaderMaterial.new()
+		_water_mat.shader = load("res://scripts/water.gdshader")
+		for k in ["zen", "up", "mid", "hor"]:
+			_water_mat.set_shader_parameter(k, Color(biome[k]))
+		_water_mat.set_shader_parameter("aurora", biome.get("aurora", 0.0))
+		_water_mat.set_shader_parameter("deep", Color(biome.deep))
+		_water_mat.set_shader_parameter("ripples", _wave_normal())
+		_water_mesh = PlaneMesh.new()
+		_water_mesh.size = Vector2(HALF_W * 2.0, CHUNK + 0.5)
+		_ground_mat.roughness = 0.55
 	_obsid = Geo.lit(Color("#16161e"), 0.4, 0.25)
 	_glyph = Geo.lit(Color("#16161e"), 0.4, 0.25)
 	_glyph.emission_enabled = true
@@ -171,6 +255,23 @@ func _ripple_normal() -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
+## Soft, even wave pattern for the sea (seamless noise turned into a normal map).
+func _wave_normal() -> Texture2D:
+	var n := FastNoiseLite.new()
+	n.seed = 5
+	n.frequency = 0.03
+	n.fractal_octaves = 3
+	var t := NoiseTexture2D.new()
+	t.noise = n
+	t.width = 256
+	t.height = 256
+	t.seamless = true
+	t.as_normal_map = true
+	t.bump_strength = 6.0
+	t.generate_mipmaps = true
+	return t
+
+
 func _glyph_tex() -> ImageTexture:
 	var img := Image.create(64, 256, false, Image.FORMAT_RGB8)
 	img.fill(Color.BLACK)
@@ -196,6 +297,19 @@ func _glyph_tex() -> ImageTexture:
 ## Height of the land. The lane |x| < PATH stays low and gentle; beyond it the dunes
 ## rise into ridges.
 func height(x: float, z: float) -> float:
+	if sea:
+		return maxf(_land(x, z), 0.0)  # props float on the water
+	return _land(x, z)
+
+
+## The ground itself (under water too, in a sea world).
+func _land(x: float, z: float) -> float:
+	if sea:
+		# sea floor near the lane, ice shelves and ridges rising far out
+		var ms := smoothstep(PATH + 50.0, PATH + 190.0, absf(x))
+		var rdg := 1.0 - absf(_noise.get_noise_2d(x * 0.8, z * 1.3))
+		var sw := _noise2.get_noise_2d(x + 7.0, z) * 0.5 + 0.5
+		return -5.0 + ms * (pow(rdg, 1.7) * 40.0 + sw * 10.0)
 	var m := smoothstep(PATH, PATH + 90.0, absf(x))
 	var ridge := 1.0 - absf(_noise.get_noise_2d(x, z * 1.7))
 	var swell := _noise2.get_noise_2d(x + 7.0, z) * 0.5 + 0.5
@@ -227,7 +341,7 @@ func _ground_arrays(ci: int) -> Array:
 			var u := float(i) / nx * 2.0 - 1.0
 			var x := signf(u) * pow(absf(u), 1.6) * HALF_W  # denser near the lane
 			var z := z0 - float(j) / nz * CHUNK
-			var y := height(x, z)
+			var y := _land(x, z)
 			var k := j * (nx + 1) + i
 			pos[k] = Vector3(x, y, z)
 			var t := clampf((y + 1.0) / 18.0, 0.0, 1.0)
@@ -235,8 +349,8 @@ func _ground_arrays(ci: int) -> Array:
 			uv[k] = Vector2(x / 3.2, z / 3.2)
 			# normal from the slope of the height field
 			var e := 0.8
-			var hx := height(x + e, z) - height(x - e, z)
-			var hz := height(x, z + e) - height(x, z - e)
+			var hx := _land(x + e, z) - _land(x - e, z)
+			var hz := _land(x, z + e) - _land(x, z - e)
 			var nv := Vector3(-hx, 2.0 * e, -hz).normalized()
 			nrm[k] = nv
 			var tv := Vector3(2.0 * e, hx, 0.0).normalized()
@@ -342,6 +456,91 @@ func _make_prop_meshes() -> void:
 	var q := QuadMesh.new()
 	_mono.box = Geo.box(3.2, 1.0, 1.6)
 	_mono.quad = q
+	if sea:
+		_make_sea_meshes(r)
+
+
+# Crystal Sea scenery, made once: giant spire forests (blue and violet), crystals
+# hovering in the air, flat ice floes on the water, and great crystal arches.
+var _giants: Array = []
+var _floater: ArrayMesh
+var _floe: ArrayMesh
+var _arch: ArrayMesh
+
+
+func _spire(g: Node3D, r: RandomNumberGenerator, pos: Vector3, h: float, rad: float, lean: Vector3, mat: Material) -> void:
+	var c := Node3D.new()
+	c.position = pos
+	c.rotation = lean
+	g.add_child(c)
+	var body := CylinderMesh.new()
+	body.top_radius = rad * 0.92
+	body.bottom_radius = rad
+	body.height = h
+	body.radial_segments = 6
+	body.rings = 1
+	Geo.mi(c, body, mat, Vector3(0, h / 2, 0))
+	var tip := CylinderMesh.new()
+	tip.top_radius = 0.0
+	tip.bottom_radius = rad * 0.92
+	tip.height = rad * 2.6
+	tip.radial_segments = 6
+	tip.rings = 1
+	Geo.mi(c, tip, mat, Vector3(0, h + rad * 1.3, 0))
+
+
+func _make_sea_meshes(r: RandomNumberGenerator) -> void:
+	for i in 6:
+		var g := Node3D.new()
+		var mat: Material = _crystal_mat2 if i % 3 == 2 else _crystal_mat
+		var main_h := 26.0 + r.randf() * 34.0
+		_spire(g, r, Vector3(0, -2, 0), main_h, 2.6 + r.randf() * 1.4, Vector3((r.randf() - 0.5) * 0.12, r.randf() * 3.0, (r.randf() - 0.5) * 0.12), mat)
+		for k in 4 + r.randi() % 4:
+			var a := r.randf() * TAU
+			var d := 2.5 + r.randf() * 5.0
+			var h := main_h * (0.25 + r.randf() * 0.5)
+			var m2: Material = _crystal_mat2 if r.randf() < 0.25 else mat
+			_spire(g, r, Vector3(cos(a) * d, -1.5, sin(a) * d), h, 0.9 + r.randf() * 1.2,
+				Vector3(sin(a) * (0.15 + r.randf() * 0.3), r.randf() * 3.0, -cos(a) * (0.15 + r.randf() * 0.3)), m2)
+		_giants.append(Geo.merged_mesh(g))
+	# a crystal hovering in the air: long double point
+	var f := Node3D.new()
+	var up := CylinderMesh.new()
+	up.top_radius = 0.0
+	up.bottom_radius = 1.0
+	up.height = 3.2
+	up.radial_segments = 6
+	up.rings = 1
+	Geo.mi(f, up, _crystal_mat, Vector3(0, 1.6, 0))
+	Geo.mi(f, up, _crystal_mat, Vector3(0, -1.6, 0), Vector3(PI, 0, 0))
+	_floater = Geo.merged_mesh(f)
+	# flat ice floe (hexagonal slab)
+	var fl := Node3D.new()
+	var slab := CylinderMesh.new()
+	slab.top_radius = 5.5
+	slab.bottom_radius = 6.2
+	slab.height = 1.0
+	slab.radial_segments = 6
+	slab.rings = 1
+	Geo.mi(fl, slab, _strata_vc_ice(), Vector3(0, 0.1, 0))
+	_floe = Geo.merged_mesh(fl)
+	# crystal gate: two giant spires leaning in from each side, tips almost meeting high over the lane
+	var ar := Node3D.new()
+	for sx in [-1.0, 1.0]:
+		var m3: Material = _crystal_mat if sx < 0 else _crystal_mat2
+		_spire(ar, r, Vector3(sx * (PATH + 16.0), -3.0, 0), 48.0, 3.2, Vector3(0, 0.5, sx * 0.56), m3)
+		_spire(ar, r, Vector3(sx * (PATH + 22.0), -2.0, 4.0), 22.0, 1.8, Vector3(0, 1.0, sx * 0.3), m3)
+		_spire(ar, r, Vector3(sx * (PATH + 12.0), -2.0, -3.0), 12.0, 1.2, Vector3(0, 2.0, sx * 0.45), _crystal_mat)
+	_arch = Geo.merged_mesh(ar)
+
+
+var _ice_mat: StandardMaterial3D
+
+
+func _strata_vc_ice() -> StandardMaterial3D:
+	if _ice_mat == null:
+		_ice_mat = Geo.lit(Color("#e8f2ff"), 0.0, 0.35)
+	return _ice_mat
 
 
 ## A sandstone pillar (or flat-topped mesa) with coloured strata bands.
@@ -428,6 +627,9 @@ func _build_chunk(ci: int, ground: Array = []) -> Node3D:
 	var props := Node3D.new()
 	node.add_child(props)
 	var z0 := -ci * CHUNK
+	if sea:
+		_sea_props(node, props, ci, z0)
+		return node
 	for i in 10:
 		var z := z0 - _rng.randf() * CHUNK
 		var side := -1.0 if _rng.randf() < 0.5 else 1.0
@@ -442,6 +644,81 @@ func _build_chunk(ci: int, ground: Array = []) -> Node3D:
 		else:
 			monolith(props, x, z, 10.0 + _rng.randf() * 10.0, (_rng.randf() - 0.5) * 0.3)
 	return node
+
+
+func _sea_props(node: Node3D, props: Node3D, ci: int, z0: float) -> void:
+	var w := MeshInstance3D.new()
+	w.mesh = _water_mesh
+	w.material_override = _water_mat
+	w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	w.position = Vector3(0, 0, z0 - CHUNK / 2.0)
+	node.add_child(w)
+	for i in 9:
+		var z := z0 - _rng.randf() * CHUNK
+		var side := -1.0 if _rng.randf() < 0.5 else 1.0
+		var x := side * (PATH + 8.0 + pow(_rng.randf(), 1.3) * 170.0)
+		var k := _rng.randf()
+		if k < 0.55:
+			giant(props, x, z, 0.7 + _rng.randf() * 0.7)
+		elif k < 0.8:
+			floater(props, x, z, 8.0 + _rng.randf() * 22.0, 0.8 + _rng.randf() * 1.6)
+		else:
+			floe(props, x, z, 0.6 + _rng.randf() * 1.2)
+	# now and then a great arch over the lane
+	if ci % 3 == 2:
+		var a := MeshInstance3D.new()
+		a.mesh = _arch
+		a.position = Vector3(0, 0, z0 - _rng.randf() * CHUNK)
+		props.add_child(a)
+
+
+func giant(parent: Node3D, x: float, z: float, s := 1.0) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _giants[_rng.randi() % _giants.size()]
+	mi.position = Vector3(x, 0.0, z)
+	mi.rotation.y = _rng.randf() * TAU
+	mi.scale = Vector3.ONE * s
+	parent.add_child(mi)
+
+
+func floater(parent: Node3D, x: float, z: float, y: float, s := 1.0) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _floater
+	mi.position = Vector3(x, y, z)
+	mi.rotation = Vector3((_rng.randf() - 0.5) * 0.5, _rng.randf() * TAU, (_rng.randf() - 0.5) * 0.5)
+	mi.scale = Vector3.ONE * s
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+
+func floe(parent: Node3D, x: float, z: float, s := 1.0) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _floe
+	mi.position = Vector3(x, 0.0, z)
+	mi.rotation.y = _rng.randf() * TAU
+	mi.scale = Vector3(s, 1.0, s)
+	parent.add_child(mi)
+
+
+## One of every scenery piece of this world, for Run.warm_up (shader compile at load).
+func warm_props(parent: Node3D) -> void:
+	parent.add_child(_ground_chunk(0))
+	if sea:
+		var w := MeshInstance3D.new()
+		w.mesh = _water_mesh
+		w.material_override = _water_mat
+		parent.add_child(w)
+		giant(parent, 0, 0)
+		floater(parent, 0, 0, 0)
+		floe(parent, 0, 0)
+		var a := MeshInstance3D.new()
+		a.mesh = _arch
+		parent.add_child(a)
+		return
+	hoodoo(parent, 0, 0)
+	hoodoo(parent, 0, 0, 1.0, true)
+	crystals(parent, 0, 0)
+	monolith(parent, 0, 0)
 
 
 var _tasks := {}    # chunk index -> [task id, result holder]
@@ -511,3 +788,5 @@ func apply_gfx(level: int) -> void:
 func follow_sun(target: Vector3) -> void:
 	# keep the shadow map centred on the craft
 	_sun.global_position = target
+	if _motes:
+		_motes.global_position = target + Vector3(0, 3, -35)

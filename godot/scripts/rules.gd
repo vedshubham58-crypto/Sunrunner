@@ -10,7 +10,7 @@ const STAT_NAMES := ["SPEED", "HANDLING", "SOLAR", "SHIELD"]
 ## AND the Dawn Gate of the world before it was reached once ([code]goal[/code] metres).
 const WORLDS := [
 	{"id": "dunes", "name": "CORAL DUNES", "need": 0, "goal": 3000, "ready": true},
-	{"id": "crystal", "name": "CRYSTAL SEA", "need": 2000, "goal": 3500, "ready": false},
+	{"id": "crystal", "name": "CRYSTAL SEA", "need": 2000, "goal": 3500, "ready": true},
 	{"id": "canyons", "name": "GLASS CANYONS", "need": 6000, "goal": 4000, "ready": false},
 	{"id": "storm", "name": "STORM MESAS", "need": 15000, "goal": 4500, "ready": false},
 	{"id": "sunwell", "name": "THE SUNWELL", "need": 30000, "goal": 5000, "ready": false},

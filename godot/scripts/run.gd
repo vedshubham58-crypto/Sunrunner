@@ -96,7 +96,7 @@ var _mesh := {}
 func _ready() -> void:
 	world = World.new()
 	add_child(world)
-	world.setup("dunes")
+	world.setup(Save.world if Rules.WORLDS[Rules.world_index(Save.world)].ready else "dunes")
 	cam = Camera3D.new()
 	cam.fov = 64
 	cam.far = 900
@@ -127,11 +127,7 @@ func warm_up() -> void:
 	_add_shard(0.0, 100.0)
 	_shoot()
 	_burst(Vector3.ZERO, Color("#ff8a3a"), 4)
-	world.hoodoo(temp, 0, 0)
-	world.hoodoo(temp, 0, 0, 1.0, true)
-	world.crystals(temp, 0, 0)
-	world.monolith(temp, 0, 0)
-	temp.add_child(world._ground_chunk(0))
+	world.warm_props(temp)
 	var ring := MeshInstance3D.new()
 	ring.mesh = Geo.torus(1.6, 0.08, 32)
 	var rm := Geo.unshaded(Color("#ffcf6a"), 2.0)
@@ -219,38 +215,7 @@ func _make_looks() -> void:
 	st.generate_normals()
 	_mesh.shard = st.commit()
 
-	# lane pillars and crystal spires, a few variants each, shared by every copy
-	_rng.seed = 99
-	_mesh.pillars = []
-	for i in 4:
-		var R := 1.5 + i * 0.35
-		_mesh.pillars.append([world.hoodoo_mesh(14.0 + i * 4.0, R, false, i * 17.0), R])
-	_mesh.spires = []
-	for i in 3:
-		var g := Node3D.new()
-		var n := 3 + i
-		for k in n:
-			var h := 5.0 + _rng.randf() * 7.0
-			var r := 0.5 + _rng.randf() * 0.5
-			var body := CylinderMesh.new()
-			body.top_radius = r * 0.9
-			body.bottom_radius = r
-			body.height = h
-			body.radial_segments = 6
-			body.rings = 1
-			var tip := CylinderMesh.new()
-			tip.top_radius = 0.0
-			tip.bottom_radius = r * 0.9
-			tip.height = r * 2.4
-			tip.radial_segments = 6
-			tip.rings = 1
-			var c := Node3D.new()
-			c.position = Vector3((_rng.randf() - 0.5) * 2.2, -0.3, (_rng.randf() - 0.5) * 2.2)
-			c.rotation = Vector3((_rng.randf() - 0.5) * 0.5, _rng.randf() * 3.0, (_rng.randf() - 0.5) * 0.5)
-			g.add_child(c)
-			Geo.mi(c, body, world._crystal_mat, Vector3(0, h / 2, 0))
-			Geo.mi(c, tip, world._crystal_mat, Vector3(0, h + r * 1.2, 0))
-		_mesh.spires.append(Geo.merged_mesh(g))
+	_make_lane_meshes()
 
 	# Gloam drone: dark orb, armour ring, fins and one red eye looking at you
 	var d := Node3D.new()
@@ -307,6 +272,59 @@ func _beam_tex() -> GradientTexture2D:
 
 
 # ------------------------------------------------------------------ craft
+
+## Lane rocks use the current world's stone and crystal, so they are remade when the
+## world changes.
+func _make_lane_meshes() -> void:
+	# lane pillars and crystal spires, a few variants each, shared by every copy
+	_rng.seed = 99
+	_mesh.pillars = []
+	for i in 4:
+		var R := 1.5 + i * 0.35
+		_mesh.pillars.append([world.hoodoo_mesh(14.0 + i * 4.0, R, false, i * 17.0), R])
+	_mesh.spires = []
+	for i in 3:
+		var g := Node3D.new()
+		var n := 3 + i
+		for k in n:
+			var h := 5.0 + _rng.randf() * 7.0
+			var r := 0.5 + _rng.randf() * 0.5
+			var body := CylinderMesh.new()
+			body.top_radius = r * 0.9
+			body.bottom_radius = r
+			body.height = h
+			body.radial_segments = 6
+			body.rings = 1
+			var tip := CylinderMesh.new()
+			tip.top_radius = 0.0
+			tip.bottom_radius = r * 0.9
+			tip.height = r * 2.4
+			tip.radial_segments = 6
+			tip.rings = 1
+			var c := Node3D.new()
+			c.position = Vector3((_rng.randf() - 0.5) * 2.2, -0.3, (_rng.randf() - 0.5) * 2.2)
+			c.rotation = Vector3((_rng.randf() - 0.5) * 0.5, _rng.randf() * 3.0, (_rng.randf() - 0.5) * 0.5)
+			g.add_child(c)
+			Geo.mi(c, body, world._crystal_mat, Vector3(0, h / 2, 0))
+			Geo.mi(c, tip, world._crystal_mat, Vector3(0, h + r * 1.2, 0))
+		_mesh.spires.append(Geo.merged_mesh(g))
+
+
+## Switch to another world (chapter). Shaders of the new scenery are compiled by
+## warm_up(), which main.gd runs behind a loading cover right after this.
+func set_world(id: String) -> void:
+	if world.biome_id == id:
+		return
+	clear_lane()
+	world.clear()
+	remove_child(world)  # out of the scene now, so two skies never overlap
+	world.queue_free()
+	world = World.new()
+	add_child(world)
+	world.setup(id)
+	_make_lane_meshes()
+	apply_gfx()
+
 
 func set_ship(id: String) -> void:
 	ship_id = id
@@ -400,7 +418,10 @@ func start(test := false) -> void:
 	craft.visible = true
 	craft.position = Vector3(0, FLY_Y, 0)
 	if not tutorial:
-		_say("start", "ORA: Sunrunner, the light is fading over Haven. Fly west, catch every shard, and don't stop.")
+		if world.sea:
+			_say("start", "ORA: The Crystal Sea. Stay low over the water and weave through the spires. Skim them close for a combo.")
+		else:
+			_say("start", "ORA: Sunrunner, the light is fading over Haven. Fly west, catch every shard, and don't stop.")
 
 
 func show_mode(m: String) -> void:
@@ -802,7 +823,13 @@ func _add_obstacles(d: float, diff: float, n: int) -> void:
 			continue
 		var mi := MeshInstance3D.new()
 		var r := 0.0
-		if _rng.randf() < 0.65:
+		if world.sea:
+			# Crystal Sea: tall crystal spires standing in the water
+			var sc := _rng.randf_range(1.3, 2.0)
+			mi.mesh = _mesh.spires[_rng.randi() % _mesh.spires.size()]
+			mi.scale = Vector3(sc, sc * _rng.randf_range(1.0, 1.5), sc)
+			r = 1.5 * sc
+		elif _rng.randf() < 0.65:
 			var p: Array = _mesh.pillars[_rng.randi() % _mesh.pillars.size()]
 			mi.mesh = p[0]
 			mi.material_override = world._strata_vc()

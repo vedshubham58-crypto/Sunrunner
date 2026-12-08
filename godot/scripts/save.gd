@@ -12,6 +12,7 @@ var owned: Array = ["ember"]
 var upgrades := {} ## ship id -> [speed, handling, solar, shield] levels
 var worlds_done: Array = [] ## worlds whose Dawn Gate you reached
 var world := "dunes"
+var worlds_announced: Array = ["dunes"] ## worlds whose unlock was already shown
 var sound := true
 var music := true
 var no_ads := false
@@ -44,7 +45,7 @@ func load_game() -> void:
 
 func save_game() -> void:
 	var d := {}
-	for k in ["shards", "total", "best", "runs", "ship", "owned", "upgrades", "worlds_done", "world",
+	for k in ["shards", "total", "best", "runs", "ship", "owned", "upgrades", "worlds_done", "world", "worlds_announced",
 			"sound", "music", "no_ads", "free_upgrade_day", "intro_seen", "runs_since_ad", "graphics", "tilt", "tutorial_done"]:
 		d[k] = get(k)
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
@@ -111,6 +112,7 @@ func reset() -> void:
 	upgrades = {}
 	worlds_done = []
 	world = "dunes"
+	worlds_announced = ["dunes"]
 	free_upgrade_day = ""
 	intro_seen = false
 	tutorial_done = false

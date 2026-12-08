@@ -6,6 +6,9 @@ var run: Run
 
 func _ready() -> void:
 	await get_tree().process_frame
+	if OS.get_environment("WORLD") != "":
+		Save.world = OS.get_environment("WORLD")
+		Save.tutorial_done = true
 	run = Run.new()
 	add_child(run)
 	var which := OS.get_environment("SHOT")
@@ -13,7 +16,7 @@ func _ready() -> void:
 		run.show_mode(which)
 		for i in 120:
 			await get_tree().process_frame
-		_save("run_%s" % which)
+		await _save("run_%s" % which)
 		get_tree().quit()
 		return
 	run.start()

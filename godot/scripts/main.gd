@@ -373,6 +373,34 @@ func _lowest_stat(id: String) -> int:
 
 # ------------------------------------------------------------------ worlds
 
+## Fly in another world: its scenery is built and its shaders compiled behind a
+## loading cover (so the first flight there never stutters), then [param after] runs.
+func switch_world(id: String, after: Callable) -> void:
+	Save.world = id
+	if not Save.worlds_announced.has(id):
+		Save.worlds_announced.append(id)
+	Save.save_game()
+	var cover := ColorRect.new()
+	cover.color = Color("#07060c")
+	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var cl := CanvasLayer.new()
+	cl.layer = 10
+	add_child(cl)
+	cl.add_child(cover)
+	var w: Dictionary = Rules.WORLDS[Rules.world_index(id)]
+	var ll := UI.label("CHAPTER %d\n%s" % [Rules.world_index(id) + 1, w.name], 44, "title", UI.GOLD)
+	ll.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	ll.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	ll.grow_vertical = Control.GROW_DIRECTION_BOTH
+	cover.add_child(ll)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	run.set_world(id)
+	await run.warm_up()
+	after.call()
+	cl.queue_free()
+
+
 func go_worlds() -> void:
 	run.show_mode("menu")
 	Ads.show_banner()
@@ -420,10 +448,7 @@ func go_worlds() -> void:
 			var b := UI.button("PLAYING" if Save.world == w.id else "PLAY", "primary" if Save.world != w.id else "normal", 22, 70)
 			b.custom_minimum_size.x = 150
 			b.disabled = Save.world == w.id
-			b.pressed.connect(func():
-				Save.world = w.id
-				Save.save_game()
-				go_worlds())
+			b.pressed.connect(func(): switch_world(w.id, go_worlds))
 			row.add_child(b)
 		elif open:
 			row.add_child(UI.label("DOWNLOAD\nSOON", 18, "head", UI.CYAN))
@@ -987,6 +1012,24 @@ func go_score() -> void:
 		grid.add_child(a)
 		grid.add_child(UI.label(row[1], 26, "bold", UI.TEXT, HORIZONTAL_ALIGNMENT_RIGHT))
 	pv.add_child(UI.label("Haven restored: %d%%" % Rules.haven_percent(Save.total, Save.worlds_done), 22, "head", Color("#ffe2b8")))
+	# a world that just opened: say so, with a button straight there
+	for i in Rules.WORLDS.size():
+		var nw: Dictionary = Rules.WORLDS[i]
+		if nw.ready and not Save.worlds_announced.has(nw.id) and Rules.world_unlocked(i, Save.total, Save.worlds_done):
+			Save.worlds_announced.append(nw.id)
+			Save.save_game()
+			Audio.play("buy")
+			var np := UI.panel(UI.GLASS, UI.CYAN)
+			v.add_child(np)
+			var nv := UI.vbox(8)
+			np.add_child(nv)
+			nv.add_child(UI.label("NEW WORLD UNLOCKED", 22, "head", UI.CYAN))
+			nv.add_child(UI.label("CHAPTER %d: %s" % [i + 1, nw.name], 30, "title", UI.TEXT))
+			var go := UI.button("FLY THERE", "primary", 26, 84)
+			var id: String = nw.id
+			go.pressed.connect(func(): switch_world(id, go_menu))
+			nv.add_child(go)
+			break
 	if not _score_doubled and run.run_shards > 0:
 		var dbl := UI.button("DOUBLE SHARDS  (AD)", "ad", 24, 90)
 		dbl.disabled = not Ads.rewarded_ready()
