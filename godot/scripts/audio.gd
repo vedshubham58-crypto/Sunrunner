@@ -94,6 +94,18 @@ func music(track: String) -> void:
 	_music.stream = s
 	_music.volume_db = -1.0 if track == "run" else -4.0
 	_music.play()
+	_music.stream_paused = _duck  # a fresh track must not inherit a stuck pause
+
+
+## For the test readout: what the music is doing.
+func music_state() -> String:
+	if not Save.music:
+		return "off"
+	if _track == "":
+		return "none"
+	if _music.stream_paused:
+		return "paused"
+	return ("%s %d dB" % [_track, int(_music.volume_db)]) if _music.playing else "stopped"
 
 
 func refresh() -> void:

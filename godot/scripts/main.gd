@@ -33,10 +33,27 @@ func _ready() -> void:
 	cl.layer = 10
 	add_child(cl)
 	cl.add_child(cover)
+	# the craft artwork (same picture as the app icon) while the game loads
+	var art := TextureRect.new()
+	art.texture = load("res://icon.png")
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.set_anchors_preset(Control.PRESET_CENTER)
+	art.offset_left = -280
+	art.offset_right = 280
+	art.offset_top = -300
+	art.offset_bottom = 260
+	cover.add_child(art)
 	var ll := UI.label("SUNRUNNER", 56, "title", UI.GOLD)
-	ll.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	ll.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	ll.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	ll.position.y = 260
 	cover.add_child(ll)
+	var ld := UI.label("LOADING...", 22, "head", UI.DIM)
+	ld.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	ld.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	ld.position.y = 920
+	cover.add_child(ld)
 	await get_tree().process_frame
 	await run.warm_up()
 	await _warm_up_ui()
@@ -159,6 +176,7 @@ func go_menu() -> void:
 	if run.ship_id != Save.ship:
 		run.set_ship(Save.ship)
 	run.show_mode("menu")
+	Audio.duck(false)
 	Audio.music("menu")
 	Ads.show_banner()
 	_clear()
@@ -471,6 +489,7 @@ func start_run(test := false, ship := "") -> void:
 	_score_doubled = false
 	_banked = false
 	_victory = ""
+	Audio.duck(false)  # never fly on with music or drawing left paused by an ad
 	run.start(test)
 	Audio.music("run")
 	_build_hud()
@@ -831,7 +850,7 @@ func _process(_delta: float) -> void:
 			RenderingServer.viewport_get_measured_render_time_gpu(rid),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			["LOW", "MED", "HIGH"][run.gfx_level()], get_window().size.x, get_window().size.y, int(run.res_factor * 100)] + \
-			"\nslow frames %d | worst %d ms (last 10 s)" % [_hitches, int(_worst_ms)]
+			"\nslow frames %d | worst %d ms (last 10 s) | music %s" % [_hitches, int(_worst_ms), Audio.music_state()]
 	run.steer_block = [hud.flare.get_global_rect().grow(16), hud.fire.get_global_rect().grow(16), hud.pause.get_global_rect()]
 
 

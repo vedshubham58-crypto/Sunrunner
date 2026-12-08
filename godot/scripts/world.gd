@@ -220,6 +220,8 @@ func _make_materials() -> void:
 		_water_mat.set_shader_parameter("ripples", _wave_normal())
 		_water_mesh = PlaneMesh.new()
 		_water_mesh.size = Vector2(HALF_W * 2.0, CHUNK + 0.5)
+		_water_mesh.subdivide_width = 51  # sky reflection is worked out per corner
+		_water_mesh.subdivide_depth = 15
 		_ground_mat.roughness = 0.55
 	_obsid = Geo.lit(Color("#16161e"), 0.4, 0.25)
 	_glyph = Geo.lit(Color("#16161e"), 0.4, 0.25)

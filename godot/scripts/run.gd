@@ -587,12 +587,22 @@ var _res_t := 0.0
 var _res_wait := 0.0
 
 
+const RES_STEPS := [1.0, 0.85, 0.7, 0.55]
+var _res_i := 0
+var _res_block := {}  # step -> time before trying it again (after it was too slow)
+
+
 func _auto_res(real_delta: float) -> void:
+	# Each size change re-creates the 3D picture buffers, which is a heavy job on a
+	# phone, so changes are rare: a few fixed steps, a 6 s wait after any change, and
+	# a step that proved too slow is not tried again for a minute.
 	_res_wait -= real_delta
+	for k in _res_block.keys():
+		_res_block[k] -= real_delta
 	_res_acc += real_delta
 	_res_n += 1
 	_res_t += real_delta
-	if _res_t < 2.0:
+	if _res_t < 3.0:
 		return
 	var avg := _res_acc / _res_n
 	_res_acc = 0.0
@@ -600,15 +610,17 @@ func _auto_res(real_delta: float) -> void:
 	_res_t = 0.0
 	if _res_wait > 0.0:
 		return
-	var f := res_factor
-	if avg > 0.02:
-		f = maxf(0.55, res_factor - (0.1 if avg > 0.033 else 0.05))
-	elif avg < 0.0145:
-		f = minf(1.0, res_factor + 0.05)
-	if f != res_factor:
-		_res_wait = 4.0 if f > res_factor else 1.5  # climb back slowly, step down quickly
-		res_factor = f
+	var i := _res_i
+	if avg > 0.021 and _res_i < RES_STEPS.size() - 1:
+		_res_block[_res_i] = 60.0
+		i += 1
+	elif avg < 0.0175 and _res_i > 0 and _res_block.get(_res_i - 1, 0.0) <= 0.0:
+		i -= 1
+	if i != _res_i:
+		_res_i = i
+		res_factor = RES_STEPS[i]
 		world.set_res(res_factor)
+		_res_wait = 6.0
 
 
 func _process(delta: float) -> void:
