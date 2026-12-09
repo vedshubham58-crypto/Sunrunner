@@ -62,7 +62,7 @@ func _ready() -> void:
 	await _warm_up_ui()
 	cl.queue_free()
 	_schedule_reminders()
-	if Save.intro_seen:
+	if Save.intro_seen and Save.intro_ver >= INTRO_VER:
 		go_menu()
 	else:
 		go_intro()
@@ -125,6 +125,8 @@ func _logo(parent: Control, size := 76) -> void:
 # ------------------------------------------------------------------ story intro
 
 ## The story film (Captain Ora's voice), first launch and from STORY on the menu.
+const INTRO_VER := 2 ## bump when the intro film changes so everyone sees the new one once
+
 func go_intro() -> void:
 	run.show_mode("menu")
 	Audio.music("")
@@ -164,6 +166,7 @@ func _intro_done() -> void:
 		return
 	var first := not Save.intro_seen
 	Save.intro_seen = true
+	Save.intro_ver = INTRO_VER
 	Save.save_game()
 	if first and Save.runs == 0:
 		start_run()
