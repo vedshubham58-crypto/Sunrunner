@@ -162,6 +162,17 @@ func between_runs(done: Callable) -> void:
 	show_interstitial(done)
 
 
+## After the player upgraded or bought a craft, on leaving the Hangar (Shubham's ask):
+## a full-screen ad, never in the first runs and only if a flight came since the last one.
+func after_upgrade(done: Callable) -> void:
+	if Save.no_ads or Save.runs < Rules.FIRST_AD_AFTER_RUNS or Save.runs_since_ad < 1:
+		done.call()
+		return
+	Save.runs_since_ad = 0
+	Save.save_game()
+	show_interstitial(done)
+
+
 ## For the test build's menu: is the ads plugin there, and is a reward video loaded?
 func status() -> String:
 	if _ads == null:

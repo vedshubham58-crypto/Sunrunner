@@ -225,6 +225,8 @@ func go_menu() -> void:
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.pressed.connect(b[1])
 		row.add_child(btn)
+		if b[0] == "HANGAR" and not _upgrade_hint().is_empty():
+			_badge(btn)
 	var row2 := UI.hbox()
 	v.add_child(row2)
 	var snd := UI.button("SOUND: %s" % ("ON" if Save.sound else "OFF"), "normal", 20, 64)
@@ -283,6 +285,8 @@ func go_menu() -> void:
 
 # ------------------------------------------------------------------ hangar
 
+var _hangar_bought := false ## upgraded or bought something this Hangar visit
+
 func go_hangar(i := -1) -> void:
 	if i < 0:
 		i = Ships.index_of(Save.ship)
@@ -300,7 +304,12 @@ func go_hangar(i := -1) -> void:
 	v.add_child(top)
 	var back := UI.button("BACK", "normal", 22, 64)
 	back.custom_minimum_size.x = 150
-	back.pressed.connect(go_menu)
+	back.pressed.connect(func():
+		if _hangar_bought:
+			_hangar_bought = false
+			Ads.after_upgrade(go_menu)
+		else:
+			go_menu())
 	top.add_child(back)
 	var t := UI.label("HANGAR", 34, "title", UI.GOLD)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -315,6 +324,8 @@ func go_hangar(i := -1) -> void:
 	prev.custom_minimum_size.x = 90
 	prev.pressed.connect(func(): go_hangar(_hangar_i - 1))
 	nav.add_child(prev)
+	if _ship_affordable(posmod(_hangar_i - 1, Ships.LIST.size())):
+		_badge(prev)
 	var nm := UI.vbox(0)
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nm.add_child(UI.label(cfg.name, 40, "title"))
@@ -324,6 +335,8 @@ func go_hangar(i := -1) -> void:
 	nxt.custom_minimum_size.x = 90
 	nxt.pressed.connect(func(): go_hangar(_hangar_i + 1))
 	nav.add_child(nxt)
+	if _ship_affordable(posmod(_hangar_i + 1, Ships.LIST.size())):
+		_badge(nxt)
 	v.add_child(UI.spacer(0, true))
 	var p := UI.panel()
 	v.add_child(p)
@@ -349,12 +362,14 @@ func go_hangar(i := -1) -> void:
 		mbox.add_child(pips)
 		if owned:
 			var cost := Rules.upgrade_cost(lv[k])
-			var ub := UI.button("MAX" if cost < 0 else "+ %s" % UI.fmt(cost), "normal", 18, 60)
+			var can := cost >= 0 and Save.shards >= cost
+			var ub := UI.button("MAX" if cost < 0 else "+ %s" % UI.fmt(cost), "primary" if can else "normal", 18, 60)
 			ub.custom_minimum_size.x = 150
 			ub.disabled = cost < 0 or Save.shards < cost
 			var kk := k
 			ub.pressed.connect(func():
 				if Save.upgrade(cfg.id, kk):
+					_hangar_bought = true
 					Audio.play("buy")
 					go_hangar(_hangar_i))
 			row.add_child(ub)
@@ -390,11 +405,64 @@ func go_hangar(i := -1) -> void:
 		buy.disabled = Save.shards < cfg.price
 		buy.pressed.connect(func():
 			if Save.buy_ship(cfg.id):
+				_hangar_bought = true
 				Audio.play("buy")
 				go_hangar(_hangar_i))
 		row.add_child(buy)
 		if Save.shards < cfg.price:
 			v.add_child(UI.label("Collect %s more shards to buy" % UI.fmt(cfg.price - Save.shards), 20, "body", UI.DIM))
+
+
+## What the player can afford right now, to point them at the Hangar:
+## the cheapest upgrade of the selected craft, else a craft they can buy.
+## {text, ship} or {} when nothing is affordable.
+func _upgrade_hint() -> Dictionary:
+	var lv := Save.levels(Save.ship)
+	var best := -1
+	for k in 4:
+		var c := Rules.upgrade_cost(lv[k])
+		if c >= 0 and c <= Save.shards and (best < 0 or c < Rules.upgrade_cost(lv[best])):
+			best = k
+	if best >= 0:
+		return {"text": "%s  LV %d  for %s shards" % [Rules.STAT_NAMES[best], lv[best] + 1, UI.fmt(Rules.upgrade_cost(lv[best]))],
+			"title": "UPGRADE READY", "ship": Ships.index_of(Save.ship)}
+	for i in Ships.LIST.size():
+		var cfg: Dictionary = Ships.LIST[i]
+		if not Save.owned.has(cfg.id) and cfg.price <= Save.shards:
+			return {"text": "%s  for %s shards" % [cfg.name, UI.fmt(cfg.price)], "title": "NEW CRAFT READY", "ship": i}
+	return {}
+
+
+## Can this craft be upgraded or bought with the shards the player has?
+func _ship_affordable(i: int) -> bool:
+	var cfg: Dictionary = Ships.LIST[i]
+	if not Save.owned.has(cfg.id):
+		return cfg.price <= Save.shards
+	for l in Save.levels(cfg.id):
+		var c := Rules.upgrade_cost(l)
+		if c >= 0 and c <= Save.shards:
+			return true
+	return false
+
+
+## A small pulsing gold dot on a button's top-right corner.
+func _badge(b: Control) -> void:
+	var d := Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = UI.GOLD
+	sb.set_corner_radius_all(10)
+	sb.border_color = Color("#3a1206")
+	sb.set_border_width_all(2)
+	d.add_theme_stylebox_override("panel", sb)
+	d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	d.size = Vector2(20, 20)
+	d.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	d.position = Vector2(-26, 6)
+	d.pivot_offset = Vector2(10, 10)
+	b.add_child(d)
+	var tw := d.create_tween().set_loops()
+	tw.tween_property(d, "scale", Vector2(1.35, 1.35), 0.45)
+	tw.tween_property(d, "scale", Vector2.ONE, 0.45)
 
 
 func _lowest_stat(id: String) -> int:
@@ -494,6 +562,7 @@ func go_worlds() -> void:
 # ------------------------------------------------------------------ the run
 
 func start_run(test := false, ship := "", practise := false) -> void:
+	_hangar_bought = false
 	Ads.show_banner(true)  # small banner along the top edge while flying (over the sky, away from the buttons)
 	if ship != "" and ship != Save.ship:
 		_restore_ship = Save.ship
@@ -1268,6 +1337,7 @@ func go_score() -> void:
 		pv.add_child(UI.label("%s relit!" % Rules.WORLDS[Rules.world_index(_victory)].district, 26, "head", UI.GOLD))
 	pv.add_child(UI.label("Haven restored: %d%%" % Rules.haven_percent(Save.total, Save.worlds_done), 22, "head", Color("#ffe2b8")))
 	# a world that just opened: say so, with a button straight there
+	var unlock_card := false
 	for i in Rules.WORLDS.size():
 		var nw: Dictionary = Rules.WORLDS[i]
 		if nw.ready and not Save.worlds_announced.has(nw.id) and Rules.world_unlocked(i, Save.total, Save.worlds_done):
@@ -1285,6 +1355,7 @@ func go_score() -> void:
 			var id: String = nw.id
 			go.pressed.connect(func(): switch_world(id, go_menu))
 			nv.add_child(go)
+			unlock_card = true
 			break
 	if not _score_doubled and run.run_shards > 0:
 		var dbl := UI.button("DOUBLE SHARDS  (AD)", "ad", 24, 90)
@@ -1296,6 +1367,18 @@ func go_score() -> void:
 			Audio.play("buy")
 			, func(): if run.mode == "play": go_score()))
 		v.add_child(dbl)
+	# point at the Hangar when the shards are enough for an upgrade or a new craft
+	var hint := _upgrade_hint() if not run.test_fly and not unlock_card else {}
+	if not hint.is_empty():
+		var ub := UI.button("%s:  %s" % [hint.title, hint.text], "normal", 20, 76)
+		ub.add_theme_color_override("font_color", UI.GOLD)
+		var si: int = hint.ship
+		ub.pressed.connect(func(): go_hangar(si))
+		v.add_child(ub)
+		_badge(ub)
+		var tw := ub.create_tween().set_loops()
+		tw.tween_property(ub, "modulate", Color(1.25, 1.15, 0.9), 0.6)
+		tw.tween_property(ub, "modulate", Color.WHITE, 0.6)
 	var again := UI.button("FLY AGAIN", "primary", 34, 104)
 	again.pressed.connect(func(): Ads.between_runs(start_run))
 	v.add_child(again)
