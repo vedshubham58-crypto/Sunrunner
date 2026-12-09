@@ -99,7 +99,7 @@ func music(track: String) -> void:
 	var s: AudioStreamOggVorbis = load("res://audio/music_%s.ogg" % track)
 	s.loop = true
 	_music.stream = s
-	_music.volume_db = -1.0 if track == "run" else -4.0
+	_music.volume_db = -7.0 if track == "run" else -4.0
 	_music.play()
 	_music.stream_paused = _duck  # a fresh track must not inherit a stuck pause
 

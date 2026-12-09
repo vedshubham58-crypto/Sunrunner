@@ -90,6 +90,7 @@ func show_interstitial(done: Callable) -> void:
 	if not Save.no_ads and _ads and _ads.showInterstitial():
 		_after_interstitial = done
 		Audio.duck(true)
+		_note("showing a full-screen ad between runs")
 	else:
 		done.call()
 
@@ -106,8 +107,15 @@ func show_rewarded(reward: Callable, done := Callable()) -> void:
 		_on_reward = reward
 		_after_rewarded = done
 		Audio.duck(true)
+		_note("showing a reward video")
 	elif done.is_valid():
 		done.call()
+
+
+func _note(what: String) -> void:
+	var m := get_tree().root.get_node_or_null("Main")
+	if m and m.has_method("trace_note"):
+		m.trace_note(what)
 
 
 func _interstitial_closed() -> void:

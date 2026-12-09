@@ -179,6 +179,7 @@ func go_menu() -> void:
 	if run.ship_id != Save.ship:
 		run.set_ship(Save.ship)
 	run.show_mode("menu")
+	_trace_clear()
 	Audio.duck(false)
 	Audio.music("menu")
 	Ads.show_banner()
@@ -833,6 +834,13 @@ func _trace(delta: float) -> void:
 			Time.get_datetime_string_from_system()])
 
 
+## Test builds: what the game was doing, kept until the next screen (see TRACE).
+func trace_note(what: String) -> void:
+	var f := FileAccess.open(TRACE, FileAccess.WRITE)
+	if f:
+		f.store_string("%s | %s" % [what, Time.get_datetime_string_from_system()])
+
+
 func _trace_clear() -> void:
 	if FileAccess.file_exists(TRACE):
 		DirAccess.remove_absolute(TRACE)
@@ -1136,7 +1144,7 @@ var _new_best := false
 
 
 func go_score() -> void:
-	_trace_clear()
+	trace_note("on the score screen after %s %d m" % [Rules.WORLDS[Rules.world_index(Save.world)].name, int(run.dist)])
 	if not _banked:
 		_new_best = int(run.dist) > Save.best and run.dist > 50
 	var new_best := _new_best
