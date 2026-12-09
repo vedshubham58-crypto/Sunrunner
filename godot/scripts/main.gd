@@ -17,6 +17,9 @@ func _ready() -> void:
 	get_viewport().physics_object_picking = false
 	Engine.max_fps = 0  # follow the screen's refresh (a 60 cap on top of vsync gives uneven frames)
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	if FileAccess.file_exists(TRACE):
+		_last_crash = FileAccess.get_file_as_string(TRACE)
+		DirAccess.remove_absolute(TRACE)
 	run = Run.new()
 	add_child(run)
 	run.ended.connect(_on_ended)
@@ -258,6 +261,8 @@ func go_menu() -> void:
 	v.add_child(row3)
 	if not OS.has_feature("store"):
 		v.add_child(UI.label("Test build  |  ads: %s" % Ads.status(), 16, "body", UI.DIM))
+		if _last_crash != "":
+			v.add_child(UI.wrap("Last flight closed unexpectedly: " + _last_crash, 18, "body", Color("#ff9a8a")))
 		var pt := UI.button("SPEED TEST (40 s)", "normal", 18, 56)
 		pt.pressed.connect(perf_test)
 		v.add_child(pt)
@@ -808,7 +813,34 @@ var _worst_ms := 0.0
 var _hitch_t := 0.0
 
 
+## Test builds: a note of the run in progress, rewritten every 2 s while flying and
+## cleared when the run ends normally. If the game is killed (crash), the note is
+## still there at the next start and the menu shows it, so the tester can screenshot it.
+const TRACE := "user://last_run.txt"
+var _trace_t := 0.0
+var _last_crash := ""
+
+
+func _trace(delta: float) -> void:
+	_trace_t += delta
+	if _trace_t < 2.0:
+		return
+	_trace_t = 0.0
+	var f := FileAccess.open(TRACE, FileAccess.WRITE)
+	if f:
+		f.store_string("%s %d m | %d fps | 3d %d%% | %s | %s" % [Rules.WORLDS[Rules.world_index(Save.world)].name, int(run.dist),
+			Engine.get_frames_per_second(), int(run.res_factor * 100), ["LOW", "MED", "HIGH"][run.gfx_level()],
+			Time.get_datetime_string_from_system()])
+
+
+func _trace_clear() -> void:
+	if FileAccess.file_exists(TRACE):
+		DirAccess.remove_absolute(TRACE)
+
+
 func _process(_delta: float) -> void:
+	if run.state == "play" and not get_tree().paused and run.mode == "play":
+		_trace(_delta)
 	if run.state == "play" and not get_tree().paused:
 		var ms := _delta * 1000.0
 		if ms > 34.0:
@@ -1104,6 +1136,7 @@ var _new_best := false
 
 
 func go_score() -> void:
+	_trace_clear()
 	if not _banked:
 		_new_best = int(run.dist) > Save.best and run.dist > 50
 	var new_best := _new_best

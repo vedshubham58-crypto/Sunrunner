@@ -11,10 +11,10 @@ var _track := ""
 var _duck := false
 
 
-## Mixing: effects and music go to their own buses. The music bus is gently pushed
-## down (a few dB, quickly back) whenever effects are loud, so explosions, gates and
-## lasers sit on top of the music instead of clashing with it, and a limiter on the
-## master bus stops loud moments from crackling on phone speakers.
+## Mixing: effects and music go to their own buses (no bus effects: the sidechain
+## compressor and limiter tried before are suspects for the phone crash). Instead the
+## music is turned down a little by script for a moment when a big sound plays, so
+## explosions and gates sit on top of the music instead of clashing with it.
 func _make_buses() -> void:
 	if AudioServer.get_bus_index("Music") != -1:
 		return
@@ -23,17 +23,22 @@ func _make_buses() -> void:
 		var i := AudioServer.bus_count - 1
 		AudioServer.set_bus_name(i, b)
 		AudioServer.set_bus_send(i, "Master")
-	var music := AudioServer.get_bus_index("Music")
-	var duckc := AudioEffectCompressor.new()
-	duckc.sidechain = "SFX"
-	duckc.threshold = -24.0
-	duckc.ratio = 3.0
-	duckc.attack_us = 4000.0
-	duckc.release_ms = 260.0
-	AudioServer.add_bus_effect(music, duckc)
-	var lim := AudioEffectHardLimiter.new()
-	lim.ceiling_db = -1.0
-	AudioServer.add_bus_effect(0, lim)
+
+
+const LOUD := ["boom", "crash", "gate", "glass", "flare", "sunrise"]
+var _duck_tw: Tween
+
+
+func _dip_music() -> void:
+	var bus := AudioServer.get_bus_index("Music")
+	if bus < 0:
+		return
+	if _duck_tw:
+		_duck_tw.kill()
+	AudioServer.set_bus_volume_db(bus, -6.0)
+	_duck_tw = create_tween()
+	_duck_tw.tween_interval(0.35)
+	_duck_tw.tween_method(func(v: float): AudioServer.set_bus_volume_db(bus, v), -6.0, 0.0, 0.6)
 
 
 func _ready() -> void:
@@ -67,6 +72,8 @@ func play(n: String, vol_db := 0.0, pitch := 1.0) -> void:
 	p.volume_db = vol_db
 	p.pitch_scale = pitch
 	p.play()
+	if n in LOUD:
+		_dip_music()
 
 
 ## Engine hum: [param level] 0 = off, 1 = full; pitch rises with speed.
