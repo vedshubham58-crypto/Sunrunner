@@ -1,5 +1,5 @@
 class_name UI
-## Look of the menus: dark glass panels with cut corners, Kanit Bold Italic titles (sporty, fast), Chakra Petch text.
+## Look of the menus: dark glass panels with cut corners, Audiowide titles, Exo 2 text (Shubham picked option C).
 
 const GOLD := Color("#ffc24a")
 const AMBER := Color("#ff8a2e")
@@ -17,14 +17,18 @@ static func font(kind := "body") -> Font:
 		return _fonts[kind]
 	var f: Font
 	match kind:
-		"title":
-			f = load("res://fonts/Kanit-BoldItalic.ttf")
-		"head":
-			f = load("res://fonts/Kanit-SemiBoldItalic.ttf")
+		"title", "head":
+			f = load("res://fonts/Audiowide-Regular.ttf")
 		"bold":
-			f = load("res://fonts/ChakraPetch-Bold.ttf")
+			var v := FontVariation.new()
+			v.base_font = load("res://fonts/Exo2.ttf")
+			v.variation_opentype = {"wght": 700}
+			f = v
 		_:
-			f = load("res://fonts/ChakraPetch-SemiBold.ttf")
+			var v := FontVariation.new()
+			v.base_font = load("res://fonts/Exo2.ttf")
+			v.variation_opentype = {"wght": 600}
+			f = v
 	_fonts[kind] = f
 	return f
 

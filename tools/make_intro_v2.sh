@@ -1,7 +1,7 @@
 set -e
 cd /tmp/intro
 F=/home/user/sunrunner/godot/fonts
-O=$F/Kanit-BoldItalic.ttf; R=$F/ChakraPetch-Bold.ttf
+O=$F/Audiowide-Regular.ttf; R=$F/Audiowide-Regular.ttf
 V=/tmp/vo
 seg() { # name in start count
   ffmpeg -v error -y -i $2 -vf "select='between(n\,$3\,$(( $3 + $4 - 1 )))',setpts=N/30/TB,fps=30,scale=540:960,format=yuv420p" -an -c:v libx264 -crf 14 -preset fast out/$1.mp4; }
@@ -15,13 +15,13 @@ seg s6 finale.avi 6 198
 printf "file '%s'\n" s0.mp4 s1.mp4 s2.mp4 s3.mp4 s4.mp4 s5.mp4 s6.mp4 > out/list.txt
 ffmpeg -v error -y -f concat -safe 0 -i out/list.txt -c copy out/cut.mp4
 # text overlays
-T="drawtext=fontfile=$O:text='CHAPTER COMPLETE':fontsize=40:fontcolor=0xffd27a:borderw=3:bordercolor=0x2a1030:x=(w-tw)/2:y=250:enable='between(t,23.9,26.0)':alpha='min(1,(t-23.9)*4)',\
-drawtext=fontfile=$R:text='HARBOUR DISTRICT RELIT':fontsize=34:fontcolor=white:borderw=3:bordercolor=0x2a1030:x=(w-tw)/2:y=305:enable='between(t,24.2,26.0)':alpha='min(1,(t-24.2)*4)',\
+T="drawtext=fontfile=$O:text='CHAPTER COMPLETE':fontsize=34:fontcolor=0xffd27a:borderw=3:bordercolor=0x2a1030:x=(w-tw)/2:y=250:enable='between(t,23.9,26.0)':alpha='min(1,(t-23.9)*4)',\
+drawtext=fontfile=$R:text='HARBOUR DISTRICT RELIT':fontsize=26:fontcolor=white:borderw=3:bordercolor=0x2a1030:x=(w-tw)/2:y=305:enable='between(t,24.2,26.0)':alpha='min(1,(t-24.2)*4)',\
 drawtext=fontfile=$R:text='HAVEN  20%':expansion=none:fontsize=30:fontcolor=0xffd27a:borderw=3:bordercolor=0x2a1030:x=(w-tw)/2:y=350:enable='between(t,24.5,26.0)':alpha='min(1,(t-24.5)*4)',\
 drawtext=fontfile=$R:text='CORAL DUNES':fontsize=34:fontcolor=white:borderw=3:bordercolor=0x2a1030:x=(w-tw)/2:y=740:enable='between(t,26.3,28.4)',\
 drawtext=fontfile=$R:text='CRYSTAL SEA':fontsize=34:fontcolor=white:borderw=3:bordercolor=0x10204a:x=(w-tw)/2:y=740:enable='between(t,28.5,31.1)',\
-drawtext=fontfile=$O:text='SUNRUNNER':fontsize=66:fontcolor=0xffd27a:borderw=4:bordercolor=0x2a1030:x=(w-tw)/2:y=520:enable='gte(t,33.6)':alpha='min(1,(t-33.6)*2)',\
-drawtext=fontfile=$R:text='CHASE THE DUSK':fontsize=38:fontcolor=white:borderw=3:bordercolor=0x2a1030:x=(w-tw)/2:y=610:enable='gte(t,34.4)':alpha='min(1,(t-34.4)*2)',\
+drawtext=fontfile=$O:text='SUNRUNNER':fontsize=54:fontcolor=0xffd27a:borderw=4:bordercolor=0x2a1030:x=(w-tw)/2:y=520:enable='gte(t,33.6)':alpha='min(1,(t-33.6)*2)',\
+drawtext=fontfile=$R:text='CHASE THE DUSK':fontsize=30:fontcolor=white:borderw=3:bordercolor=0x2a1030:x=(w-tw)/2:y=610:enable='gte(t,34.4)':alpha='min(1,(t-34.4)*2)',\
 fade=t=in:st=0:d=0.8,fade=t=out:st=37.0:d=0.8"
 # audio: voice lines at their starts, music under
 ffmpeg -v error -y -i out/cut.mp4 -i $V/p1.wav -i $V/p2.wav -i $V/p3.wav -i $V/p4.wav -i $V/p5.wav -i $V/p6.wav -i $V/p7.wav \
