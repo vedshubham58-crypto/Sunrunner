@@ -39,6 +39,7 @@ var drained := false        # a Gloam drone is drinking your light
 var in_beam := false
 var continued := false
 var test_fly := false
+var practice := false  # practice mode: no sunset, crashes don't end the flight, nothing is saved
 var reason := ""
 var next_gate := 3000.0
 var gates := 0
@@ -370,7 +371,12 @@ func _body() -> Node3D:
 
 # ------------------------------------------------------------------ run control
 
-func start(test := false) -> void:
+var practice_crashes := 0
+
+
+func start(test := false, practise := false) -> void:
+	practice = practise
+	practice_crashes = 0
 	clear_lane()
 	mode = "play"
 	state = "play"
@@ -733,7 +739,7 @@ func _play(delta: float) -> void:
 	_body().rotation = Vector3(pitch, -clampf(_vx * 0.012, -0.25, 0.25), -clampf(_vx * 0.035, -0.9, 0.9))
 
 	# sunlight
-	if flare_t <= 0.0 and not tutorial:
+	if flare_t <= 0.0 and not tutorial and not practice:
 		sun -= Rules.drain(stats[2], dist) * delta
 	drained = false
 	if in_beam:
@@ -1178,6 +1184,16 @@ func _hit(o) -> void:
 		return
 	Audio.play("crash")
 	_burst(craft.position, Color("#ff8a3a"))
+	if practice:
+		# practice: shake it off and keep flying
+		_shake = 1.0
+		_invuln = 2.0
+		hull = hull_max
+		practice_crashes += 1
+		popup.emit("CRASH  -  KEEP PRACTISING", Color("#ff9a8a"))
+		if o != null:
+			_remove(o)
+		return
 	craft.visible = false
 	_shake = 1.2
 	_die("crash")
@@ -1199,7 +1215,7 @@ func _gate() -> void:
 	sun = 1.0
 	flare = 1.0
 	Audio.play("gate")
-	var first := not Save.worlds_done.has(Save.world)
+	var first := not Save.worlds_done.has(Save.world) and not practice
 	if first:
 		Save.worlds_done.append(Save.world)
 		Save.save_game()

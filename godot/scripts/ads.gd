@@ -65,6 +65,19 @@ func request_review() -> void:
 		_ads.requestReview()
 
 
+## Asks Android (13+) for permission to show the game's reminders.
+func request_notification_permission() -> void:
+	if _ads:
+		_ads.requestNotificationPermission()
+
+
+## One reminder a day for the next days at about [param hour]:00 (replaces older ones,
+## so they stop on their own if the player stops playing).
+func schedule_reminders(titles: PackedStringArray, bodies: PackedStringArray, hour := 19) -> void:
+	if _ads:
+		_ads.scheduleReminders(titles, bodies, hour)
+
+
 ## Android's share sheet with a picture (absolute path) and a line of text.
 ## Returns false where sharing isn't available (desktop), so the caller can say so.
 func share_image(path: String, text: String) -> bool:

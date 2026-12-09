@@ -61,6 +61,7 @@ func _ready() -> void:
 	await run.warm_up()
 	await _warm_up_ui()
 	cl.queue_free()
+	_schedule_reminders()
 	if Save.intro_seen:
 		go_menu()
 	else:
@@ -216,8 +217,8 @@ func go_menu() -> void:
 	v.add_child(fly)
 	var row := UI.hbox()
 	v.add_child(row)
-	for b in [["HANGAR", go_hangar], ["WORLDS", go_worlds]]:
-		var btn := UI.button(b[0], "normal", 26)
+	for b in [["HANGAR", go_hangar], ["WORLDS", go_worlds], ["PRACTICE", func(): start_run(false, "", true)]]:
+		var btn := UI.button(b[0], "normal", 24)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.pressed.connect(b[1])
 		row.add_child(btn)
@@ -239,6 +240,9 @@ func go_menu() -> void:
 		go_menu())
 	row2.add_child(mus)
 	var row3 := UI.hbox()
+	var rate := UI.button("RATE", "normal", 20, 64)
+	rate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rate.pressed.connect(func(): OS.shell_open("market://details?id=com.vedshubham.sunrunner"))
 	var ctl := UI.button("CONTROLS: %s" % ("TILT" if Save.tilt else "DRAG"), "normal", 20, 64)
 	ctl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ctl.pressed.connect(func():
@@ -255,6 +259,7 @@ func go_menu() -> void:
 		run.apply_gfx()
 		go_menu())
 	row3.add_child(gfx)
+	row3.add_child(rate)
 	var story := UI.button("STORY", "normal", 20, 64)
 	story.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	story.pressed.connect(go_intro)
@@ -485,7 +490,7 @@ func go_worlds() -> void:
 
 # ------------------------------------------------------------------ the run
 
-func start_run(test := false, ship := "") -> void:
+func start_run(test := false, ship := "", practise := false) -> void:
 	Ads.show_banner(true)  # small banner along the top edge while flying (over the sky, away from the buttons)
 	if ship != "" and ship != Save.ship:
 		_restore_ship = Save.ship
@@ -496,9 +501,16 @@ func start_run(test := false, ship := "") -> void:
 	_banked = false
 	_victory = ""
 	Audio.duck(false)  # never fly on with music or drawing left paused by an ad
-	run.start(test)
+	run.start(test, practise)
 	Audio.music("run")
 	_build_hud()
+	if practise:
+		var tag := UI.label("PRACTICE: no sunset, crashes don't end it", 18, "head", UI.CYAN)
+		tag.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		tag.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		tag.position.y = 300
+		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		screen.add_child(tag)
 
 
 func _build_hud() -> void:
@@ -1019,13 +1031,16 @@ func _pause() -> void:
 		get_tree().paused = false
 		ov.queue_free())
 	v.add_child(res)
-	var quit := UI.button("END RUN", "normal", 24, 80)
+	var quit := UI.button("END PRACTICE" if run.practice else "END RUN", "normal", 24, 80)
 	quit.pressed.connect(func():
 		get_tree().paused = false
 		ov.queue_free()
 		run.reason = "quit"
 		run.finish()
-		go_score())
+		if run.practice:
+			_practice_done()
+		else:
+			go_score())
 	v.add_child(quit)
 
 
@@ -1143,12 +1158,60 @@ func _bank() -> void:
 var _new_best := false
 
 
+## End of a practice flight: a short summary, nothing banked.
+func _practice_done() -> void:
+	_trace_clear()
+	run.show_mode("showcase")
+	Audio.music("menu")
+	Ads.show_banner()
+	_clear()
+	_shade(0.2, 0.9)
+	var v := _frame(120, 160)
+	v.add_child(UI.label("PRACTICE DONE", 40, "title", UI.GOLD))
+	v.add_child(UI.spacer(0, true))
+	var p := UI.panel()
+	v.add_child(p)
+	var pv := UI.vbox(10)
+	p.add_child(pv)
+	for row in [["Distance", "%s m" % UI.fmt(int(run.dist))], ["Crashes", str(run.practice_crashes)], ["Gloam drones down", str(run.kills)],
+			["Wingtip skims", str(run.skims)], ["Prism walls smashed", str(run.smashes)], ["Sky Hops", str(run.hops)]]:
+		var h := UI.hbox()
+		var a := UI.label(row[0], 24, "body", UI.DIM, HORIZONTAL_ALIGNMENT_LEFT)
+		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(a)
+		h.add_child(UI.label(row[1], 26, "bold", UI.TEXT, HORIZONTAL_ALIGNMENT_RIGHT))
+		pv.add_child(h)
+	v.add_child(UI.wrap("Practice shards are not kept. Fly for real to light up Haven.", 20, "body", UI.DIM))
+	var again := UI.button("PRACTISE AGAIN", "normal", 28, 90)
+	again.pressed.connect(func(): start_run(false, "", true))
+	v.add_child(again)
+	var fly := UI.button("FLY FOR REAL", "primary", 32, 100)
+	fly.pressed.connect(func(): start_run())
+	v.add_child(fly)
+	var menu := UI.button("MENU", "normal", 24, 76)
+	menu.pressed.connect(go_menu)
+	v.add_child(menu)
+
+
 func go_score() -> void:
 	trace_note("on the score screen after %s %d m" % [Rules.WORLDS[Rules.world_index(Save.world)].name, int(run.dist)])
 	if not _banked:
 		_new_best = int(run.dist) > Save.best and run.dist > 50
 	var new_best := _new_best
+	var first_bank := not _banked
 	_bank()
+	if first_bank and not run.test_fly:
+		# Google's own star-rating card, only at happy moments (new best or a Dawn
+		# Gate), after a few runs and not too often; Google also limits how often it shows.
+		if (new_best or _victory != "") and Save.runs >= 5 and Save.runs - Save.review_run >= 8:
+			Save.review_run = Save.runs
+			Save.save_game()
+			get_tree().create_timer(1.5).timeout.connect(Ads.request_review)
+		# after the second flight, ask once if the game may send reminders
+		if Save.runs >= 2 and not Save.notif_asked:
+			Save.notif_asked = true
+			Save.save_game()
+			Ads.request_notification_permission()
 	run.finish()
 	run.show_mode("showcase")
 	Audio.music("menu")
@@ -1243,7 +1306,22 @@ func go_score() -> void:
 		row2.add_child(btn)
 
 
+## Come-back reminders, one a day for 4 days at about 7 pm, rewritten every time the
+## game opens or goes to the background (so they stop by themselves after 4 quiet days).
+func _schedule_reminders() -> void:
+	var pct := Rules.haven_percent(Save.total, Save.worlds_done)
+	Ads.schedule_reminders(
+		PackedStringArray(["The sun is setting over Haven", "Your free upgrade is waiting",
+			"Haven is %d%% lit" % pct, "The Gloam are gathering"]),
+		PackedStringArray(["Captain Ora is calling, Sunrunner. Catch the last light before the Frost.",
+			"Open the Hangar for today's free upgrade.",
+			"Open the next Dawn Gate to light another district of Haven.",
+			"Dark drones are drinking the sunlight. Fly out and stop them."]), 19)
+
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		_schedule_reminders()
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if run and run.mode == "play" and run.state == "play" and not get_tree().paused:
 			_pause()
