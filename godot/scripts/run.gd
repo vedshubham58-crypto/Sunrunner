@@ -106,6 +106,7 @@ func _ready() -> void:
 	_make_looks()
 	_make_shard_mm()
 	set_ship(Save.ship)
+	_make_stage()
 	apply_gfx()
 
 
@@ -365,6 +366,106 @@ func set_ship(id: String) -> void:
 	craft.position = Vector3(_x, FLY_Y, _z)
 
 
+## Hangar / score-card showroom: a glowing ring stage under the craft and two
+## lights of its own (warm key from the camera side, cyan rim from behind), so the
+## craft stands out from the dunes. Hidden while flying.
+var _stage: Node3D
+
+
+func _make_stage() -> void:
+	_stage = Node3D.new()
+	add_child(_stage)
+	var glow := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(9, 9)
+	glow.mesh = pm
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+uniform vec4 col : source_color;
+void fragment() {
+	float r = length(UV - 0.5) * 2.0;
+	float a = smoothstep(1.0, 0.0, r) * 0.55 + smoothstep(0.03, 0.0, abs(r - 0.7)) * 1.4 + smoothstep(0.02, 0.0, abs(r - 0.52)) * 0.8;
+	ALBEDO = col.rgb * a;
+}"""
+	var gm := ShaderMaterial.new()
+	gm.shader = sh
+	gm.set_shader_parameter("col", Color("#ffb347"))
+	glow.material_override = gm
+	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	glow.position.y = -1.55
+	_stage.add_child(glow)
+	# the showroom: a dark bay around the stage with a warm horizon band and light ribs
+	var bay := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 24.0
+	cm.bottom_radius = 24.0
+	cm.height = 60.0
+	cm.flip_faces = true
+	cm.radial_segments = 48
+	bay.mesh = cm
+	var bs := Shader.new()
+	bs.code = """shader_type spatial;
+render_mode unshaded, fog_disabled, cull_disabled;
+varying vec3 lp;
+void vertex() { lp = VERTEX; }
+void fragment() {
+	float y = lp.y;
+	vec3 c = mix(vec3(0.03, 0.025, 0.06), vec3(0.05, 0.06, 0.13), smoothstep(0.0, 25.0, y));
+	c += vec3(0.55, 0.22, 0.16) * exp(-pow((y - 1.0) / 3.5, 2.0)) * 0.55;
+	float ang = atan(lp.x, lp.z);
+	float rib = smoothstep(0.92, 1.0, abs(sin(ang * 12.0)));
+	c += vec3(0.25, 0.85, 1.0) * rib * 0.18 * smoothstep(14.0, 0.0, abs(y - 3.0));
+	ALBEDO = c;
+}"""
+	var bmat := ShaderMaterial.new()
+	bmat.shader = bs
+	bay.material_override = bmat
+	bay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bay.position.y = 18.0
+	_stage.add_child(bay)
+	var floor := MeshInstance3D.new()
+	var fm := PlaneMesh.new()
+	fm.size = Vector2(50, 50)
+	floor.mesh = fm
+	var fs := Shader.new()
+	fs.code = """shader_type spatial;
+render_mode unshaded, fog_disabled;
+varying vec3 lp;
+void vertex() { lp = VERTEX; }
+void fragment() {
+	vec2 g = abs(fract(lp.xz / 2.0 + 0.5) - 0.5);
+	float line = smoothstep(0.035, 0.0, min(g.x, g.y));
+	float fade = smoothstep(22.0, 3.0, length(lp.xz));
+	ALBEDO = vec3(0.035, 0.03, 0.06) + vec3(0.3, 0.75, 0.9) * line * fade * 0.22;
+}"""
+	var fmat := ShaderMaterial.new()
+	fmat.shader = fs
+	floor.material_override = fmat
+	floor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	floor.position.y = -1.6
+	_stage.add_child(floor)
+	var key := OmniLight3D.new()
+	key.light_color = Color("#fff1dc")
+	key.light_energy = 3.2
+	key.omni_range = 16.0
+	key.position = Vector3(2.5, 3.5, 6.0)
+	_stage.add_child(key)
+	var fill := OmniLight3D.new()
+	fill.light_color = Color("#ffd7a0")
+	fill.light_energy = 1.4
+	fill.omni_range = 12.0
+	fill.position = Vector3(-4.0, 0.5, 4.0)
+	_stage.add_child(fill)
+	var rim := OmniLight3D.new()
+	rim.light_color = Color("#7ff6ff")
+	rim.light_energy = 4.0
+	rim.omni_range = 10.0
+	rim.position = Vector3(0, 2.5, -4.5)
+	_stage.add_child(rim)
+	_stage.visible = false
+
+
 func _body() -> Node3D:
 	return craft.get_meta("body")
 
@@ -379,6 +480,8 @@ func start(test := false, practise := false) -> void:
 	practice_crashes = 0
 	clear_lane()
 	mode = "play"
+	if _stage:
+		_stage.visible = false
 	state = "play"
 	test_fly = test
 	stats = Save.stats(ship_id)
@@ -441,6 +544,8 @@ func show_mode(m: String) -> void:
 	clear_lane()
 	world.set_sun(0.85 if m == "menu" else 0.95)
 	_body().rotation = Vector3.ZERO
+	if _stage:
+		_stage.visible = m == "hangar" or m == "showcase"
 
 
 func clear_lane() -> void:
@@ -669,11 +774,13 @@ func _turntable(delta: float, high := false) -> void:
 	_body().rotation.y += delta * 0.5
 	_body().rotation.z = 0
 	craft.position = Vector3(0, FLY_Y + 2.0 + sin(_t * 1.3) * 0.15, _z)
-	cam.fov = 40
+	_stage.position = Vector3(0, FLY_Y + 2.0, _z)
 	if high:
+		cam.fov = 40
 		cam.look_at_from_position(craft.position + Vector3(0, 3.0, 13.0), craft.position + Vector3(0, -3.4, 0))
 	else:
-		cam.look_at_from_position(craft.position + Vector3(0, 2.6, 9.0), craft.position + Vector3(0, -0.9, 0))
+		cam.fov = 36
+		cam.look_at_from_position(_stage.position + Vector3(0, 2.2, 9.5), _stage.position + Vector3(0, -1.5, 0))
 	world.stream(_z)
 	world.follow_sun(craft.position)
 

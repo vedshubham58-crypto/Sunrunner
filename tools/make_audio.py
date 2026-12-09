@@ -299,5 +299,5 @@ def music_menu():
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    for f in [engine, shard, laser, boom, crash, glass, flare, skim, gate, click, warn, buy, sunrise, music_menu]:  # flying music: tools/make_music_run.py
+    for f in [engine, shard, laser, boom, crash, glass, flare, skim, gate, click, warn, buy, sunrise]:  # music: tools/make_music_run.py + tools/make_music_menu.py
         f()

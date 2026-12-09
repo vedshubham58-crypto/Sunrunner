@@ -227,60 +227,75 @@ func go_menu() -> void:
 		row.add_child(btn)
 		if b[0] == "HANGAR" and not _upgrade_hint().is_empty():
 			_badge(btn)
+	var setb := UI.button("SETTINGS", "normal", 22, 70)
+	setb.pressed.connect(go_settings)
+	v.add_child(setb)
+	if not OS.has_feature("store") and _last_crash != "":
+		v.add_child(UI.wrap("Last flight closed unexpectedly: " + _last_crash, 18, "body", Color("#ff9a8a")))
+
+
+## Everything that isn't flying lives here, so the menu stays clean.
+func go_settings() -> void:
+	run.show_mode("menu")
+	Ads.show_banner()
+	_clear()
+	_shade(0.0, 0.85)
+	var v := _frame(110, 140)
+	v.add_child(UI.label("SETTINGS", 44, "title", UI.GOLD))
+	v.add_child(UI.spacer(0, true))
+	var p := UI.panel()
+	v.add_child(p)
+	var pv := UI.vbox(14)
+	p.add_child(pv)
+	var gl := run.gfx_level()
+	var rows := [
+		["SOUND", "ON" if Save.sound else "OFF", func():
+			Save.sound = not Save.sound],
+		["MUSIC", "ON" if Save.music else "OFF", func():
+			Save.music = not Save.music
+			Audio.refresh()],
+		["CONTROLS", "TILT" if Save.tilt else "DRAG", func():
+			Save.tilt = not Save.tilt],
+		["GRAPHICS", ["LOW", "MEDIUM", "HIGH"][gl], func():
+			Save.graphics = (gl + 1) % 3
+			run.apply_gfx()],
+	]
+	for r in rows:
+		var row := UI.hbox()
+		pv.add_child(row)
+		var l := UI.label(r[0], 24, "head", UI.TEXT, HORIZONTAL_ALIGNMENT_LEFT)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(l)
+		var b := UI.button(r[1], "normal", 22, 64)
+		b.custom_minimum_size.x = 220
+		var f: Callable = r[2]
+		b.pressed.connect(func():
+			f.call()
+			Save.save_game()
+			go_settings())
+		row.add_child(b)
 	var row2 := UI.hbox()
 	v.add_child(row2)
-	var snd := UI.button("SOUND: %s" % ("ON" if Save.sound else "OFF"), "normal", 20, 64)
-	snd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	snd.pressed.connect(func():
-		Save.sound = not Save.sound
-		Save.save_game()
-		go_menu())
-	row2.add_child(snd)
-	var mus := UI.button("MUSIC: %s" % ("ON" if Save.music else "OFF"), "normal", 20, 64)
-	mus.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mus.pressed.connect(func():
-		Save.music = not Save.music
-		Save.save_game()
-		Audio.refresh()
-		go_menu())
-	row2.add_child(mus)
-	var row3 := UI.hbox()
-	var rate := UI.button("RATE", "normal", 20, 64)
-	rate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rate.pressed.connect(func(): OS.shell_open("market://details?id=com.vedshubham.sunrunner"))
-	var ctl := UI.button("CONTROLS: %s" % ("TILT" if Save.tilt else "DRAG"), "normal", 20, 64)
-	ctl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ctl.pressed.connect(func():
-		Save.tilt = not Save.tilt
-		Save.save_game()
-		go_menu())
-	row3.add_child(ctl)
-	var gl := run.gfx_level()
-	var gfx := UI.button("GRAPHICS: %s" % ["LOW", "MEDIUM", "HIGH"][gl], "normal", 20, 64)
-	gfx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gfx.pressed.connect(func():
-		Save.graphics = (gl + 1) % 3
-		Save.save_game()
-		run.apply_gfx()
-		go_menu())
-	row3.add_child(gfx)
-	row3.add_child(rate)
-	var story := UI.button("STORY", "normal", 20, 64)
+	var story := UI.button("WATCH STORY", "normal", 22, 70)
 	story.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	story.pressed.connect(go_intro)
 	row2.add_child(story)
-	v.add_child(row3)
+	var rate := UI.button("RATE US", "normal", 22, 70)
+	rate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rate.pressed.connect(func(): OS.shell_open("market://details?id=com.vedshubham.sunrunner"))
+	row2.add_child(rate)
+	if Ads.privacy_options_required():
+		var pr := UI.button("PRIVACY CHOICES", "normal", 20, 64)
+		pr.pressed.connect(Ads.show_privacy_options)
+		v.add_child(pr)
 	if not OS.has_feature("store"):
 		v.add_child(UI.label("Test build  |  ads: %s" % Ads.status(), 16, "body", UI.DIM))
-		if _last_crash != "":
-			v.add_child(UI.wrap("Last flight closed unexpectedly: " + _last_crash, 18, "body", Color("#ff9a8a")))
 		var pt := UI.button("SPEED TEST (40 s)", "normal", 18, 56)
 		pt.pressed.connect(perf_test)
 		v.add_child(pt)
-	if Ads.privacy_options_required():
-		var pr := UI.button("PRIVACY CHOICES", "normal", 18, 56)
-		pr.pressed.connect(Ads.show_privacy_options)
-		v.add_child(pr)
+	var back := UI.button("BACK", "primary", 28, 90)
+	back.pressed.connect(go_menu)
+	v.add_child(back)
 
 
 # ------------------------------------------------------------------ hangar
@@ -376,7 +391,7 @@ func go_hangar(i := -1) -> void:
 	if owned:
 		if Save.free_upgrade_ready() and _lowest_stat(cfg.id) >= 0:
 			var fb := UI.button("FREE DAILY UPGRADE  (WATCH AD)", "ad", 20, 70)
-			fb.disabled = not Ads.rewarded_ready()
+			_reward_button(fb)
 			fb.pressed.connect(func(): Ads.show_rewarded(func():
 				var k := _lowest_stat(cfg.id)
 				if k >= 0 and Save.upgrade(cfg.id, k, true):
@@ -397,7 +412,7 @@ func go_hangar(i := -1) -> void:
 		v.add_child(row)
 		var test := UI.button("TEST FLY (AD)", "ad", 22, 96)
 		test.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		test.disabled = not Ads.rewarded_ready()
+		_reward_button(test)
 		test.pressed.connect(func(): Ads.show_rewarded(func(): start_run(true, cfg.id)))
 		row.add_child(test)
 		var buy := UI.button("BUY  %s" % UI.fmt(cfg.price), "primary", 26, 96)
@@ -930,7 +945,30 @@ func _trace_clear() -> void:
 		DirAccess.remove_absolute(TRACE)
 
 
+## Reward-video buttons stay greyed with "AD LOADING" until a video is ready, and
+## switch on by themselves once it loads (they used to stay grey until the screen
+## was opened again).
+func _reward_button(b: Button) -> void:
+	b.set_meta("label", b.text)
+	b.add_to_group("reward_btn")
+	_refresh_reward(b)
+
+
+func _refresh_reward(b: Button) -> void:
+	var ok := Ads.rewarded_ready()
+	b.disabled = not ok
+	b.text = b.get_meta("label") if ok else "%s  -  AD LOADING..." % b.get_meta("label").replace(" (AD)", "").replace("  (AD)", "").replace("  (WATCH AD)", "")
+
+
+var _reward_t := 0.0
+
+
 func _process(_delta: float) -> void:
+	_reward_t += _delta
+	if _reward_t > 0.5:
+		_reward_t = 0.0
+		for b in get_tree().get_nodes_in_group("reward_btn"):
+			_refresh_reward(b)
 	if run.state == "play" and not get_tree().paused and run.mode == "play":
 		_trace(_delta)
 	if run.state == "play" and not get_tree().paused:
@@ -1359,7 +1397,7 @@ func go_score() -> void:
 			break
 	if not _score_doubled and run.run_shards > 0:
 		var dbl := UI.button("DOUBLE SHARDS  (AD)", "ad", 24, 90)
-		dbl.disabled = not Ads.rewarded_ready()
+		_reward_button(dbl)
 		dbl.pressed.connect(func(): Ads.show_rewarded(func():
 			_score_doubled = true
 			Save.add_shards(run.run_shards)

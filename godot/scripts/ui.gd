@@ -1,5 +1,5 @@
 class_name UI
-## Look of the menus: dark glass panels with cut corners, Orbitron titles, Rajdhani text.
+## Look of the menus: dark glass panels with cut corners, Kanit Bold Italic titles (sporty, fast), Chakra Petch text.
 
 const GOLD := Color("#ffc24a")
 const AMBER := Color("#ff8a2e")
@@ -18,19 +18,13 @@ static func font(kind := "body") -> Font:
 	var f: Font
 	match kind:
 		"title":
-			var v := FontVariation.new()
-			v.base_font = load("res://fonts/Orbitron.ttf")
-			v.variation_opentype = {"wght": 800}
-			f = v
+			f = load("res://fonts/Kanit-BoldItalic.ttf")
 		"head":
-			var v := FontVariation.new()
-			v.base_font = load("res://fonts/Orbitron.ttf")
-			v.variation_opentype = {"wght": 600}
-			f = v
+			f = load("res://fonts/Kanit-SemiBoldItalic.ttf")
 		"bold":
-			f = load("res://fonts/Rajdhani-Bold.ttf")
+			f = load("res://fonts/ChakraPetch-Bold.ttf")
 		_:
-			f = load("res://fonts/Rajdhani-SemiBold.ttf")
+			f = load("res://fonts/ChakraPetch-SemiBold.ttf")
 	_fonts[kind] = f
 	return f
 

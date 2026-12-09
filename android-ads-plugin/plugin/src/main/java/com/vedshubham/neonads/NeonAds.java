@@ -7,6 +7,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -260,11 +262,13 @@ public class NeonAds extends GodotPlugin {
             public void onAdLoaded(@NonNull InterstitialAd ad) {
                 interstitial = ad;
                 loadingInterstitial = false;
+                interstitialFails = 0;
             }
 
             @Override
             public void onAdFailedToLoad(@NonNull LoadAdError error) {
                 loadingInterstitial = false;
+                retryLater(true);
             }
         });
     }
@@ -278,13 +282,27 @@ public class NeonAds extends GodotPlugin {
             public void onAdLoaded(@NonNull RewardedAd ad) {
                 rewarded = ad;
                 loadingRewarded = false;
+                rewardedFails = 0;
             }
 
             @Override
             public void onAdFailedToLoad(@NonNull LoadAdError error) {
                 loadingRewarded = false;
+                retryLater(false);
             }
         });
+    }
+
+    // A failed load used to leave the game without that ad until restart: try again
+    // after 10 s, 20 s, 40 s ... up to 2 minutes.
+    private final Handler retryHandler = new Handler(Looper.getMainLooper());
+    private int rewardedFails = 0;
+    private int interstitialFails = 0;
+
+    private void retryLater(boolean isInterstitial) {
+        int n = isInterstitial ? ++interstitialFails : ++rewardedFails;
+        long delay = Math.min(120000L, 10000L * (1L << Math.min(n - 1, 4)));
+        retryHandler.postDelayed(isInterstitial ? this::loadInterstitial : this::loadRewarded, delay);
     }
 
     // ------------------------------------------------------------ banner

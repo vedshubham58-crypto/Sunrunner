@@ -1,7 +1,7 @@
 set -e
 cd /tmp/intro
 F=/home/user/sunrunner/godot/fonts
-O=$F/Orbitron.ttf; R=$F/Rajdhani-Bold.ttf
+O=$F/Kanit-BoldItalic.ttf; R=$F/ChakraPetch-Bold.ttf
 V=/tmp/vo
 seg() { # name in start count
   ffmpeg -v error -y -i $2 -vf "select='between(n\,$3\,$(( $3 + $4 - 1 )))',setpts=N/30/TB,fps=30,scale=540:960,format=yuv420p" -an -c:v libx264 -crf 14 -preset fast out/$1.mp4; }
