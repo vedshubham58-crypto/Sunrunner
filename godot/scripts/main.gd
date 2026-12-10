@@ -20,6 +20,8 @@ func _ready() -> void:
 	if FileAccess.file_exists(TRACE):
 		_last_crash = FileAccess.get_file_as_string(TRACE)
 		DirAccess.remove_absolute(TRACE)
+		if not OS.has_feature("store"):
+			_last_crash += _last_log_errors()
 	run = Run.new()
 	add_child(run)
 	run.ended.connect(_on_ended)
@@ -919,6 +921,27 @@ var _hitch_t := 0.0
 const TRACE := "user://last_run.txt"
 var _trace_t := 0.0
 var _last_crash := ""
+
+
+## Test builds: the engine's own log of the session that died (Godot keeps the last
+## few in user://logs). Its last error lines usually name what went wrong.
+func _last_log_errors() -> String:
+	var d := DirAccess.open("user://logs")
+	if d == null:
+		return ""
+	var files := Array(d.get_files()).filter(func(f): return f.ends_with(".log") and f != "godot.log")
+	if files.is_empty():
+		return ""
+	files.sort()
+	var text := FileAccess.get_file_as_string("user://logs/" + files[-1])
+	var keep: Array = []
+	for line in text.split("\n"):
+		var l := line.strip_edges()
+		if l.contains("ERROR") or l.contains("rror:") or l.contains("signal") or l.contains("crash") or l.contains("Out of memory") or l.contains("GL_"):
+			keep.append(l.substr(0, 140))
+	if keep.is_empty():
+		return "\n(engine log: no errors; last line: %s)" % text.strip_edges().get_slice("\n", text.strip_edges().count("\n")).substr(0, 140)
+	return "\nENGINE LOG:\n" + "\n".join(keep.slice(maxi(0, keep.size() - 5)))
 
 
 func _trace(delta: float) -> void:

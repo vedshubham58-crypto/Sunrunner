@@ -42,3 +42,8 @@ textures/vram_compression/import_etc2_astc=true
 scaling_3d/scale=0.85
 lights_and_shadows/directional_shadow/size=2048
 lights_and_shadows/directional_shadow/size.mobile=1024
+
+[debug]
+
+file_logging/enable_file_logging=true
+file_logging/max_log_files=3
