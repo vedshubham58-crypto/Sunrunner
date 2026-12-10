@@ -108,6 +108,7 @@ func _ready() -> void:
 	set_ship(Save.ship)
 	_make_stage()
 	apply_gfx()
+	_apply_res(Save.res_step)
 
 
 ## Shaders are compiled the first time something is drawn. On a phone that takes a
@@ -478,6 +479,9 @@ var practice_crashes := 0
 func start(test := false, practise := false) -> void:
 	practice = practise
 	practice_crashes = 0
+	_res_acc = 0.0
+	_res_n = 0
+	_res_t = 0.0
 	clear_lane()
 	mode = "play"
 	if _stage:
@@ -578,6 +582,7 @@ func continue_run() -> void:
 func finish() -> void:
 	state = "over"
 	Audio.engine(0)
+	_settle_res()
 
 
 # ------------------------------------------------------------------ input
@@ -697,43 +702,44 @@ var res_factor := 1.0
 var _res_acc := 0.0
 var _res_n := 0
 var _res_t := 0.0
-var _res_wait := 0.0
 
 
 const RES_STEPS := [1.0, 0.85, 0.7, 0.55]
 var _res_i := 0
-var _res_block := {}  # step -> time before trying it again (after it was too slow)
 
 
 func _auto_res(real_delta: float) -> void:
-	# Each size change re-creates the 3D picture buffers, which is a heavy job on a
-	# phone, so changes are rare: a few fixed steps, a 6 s wait after any change, and
-	# a step that proved too slow is not tried again for a minute.
-	_res_wait -= real_delta
-	for k in _res_block.keys():
-		_res_block[k] -= real_delta
+	# Only MEASURE while flying. Changing the 3D size re-creates the picture buffers,
+	# and doing that mid-flight is the prime suspect for the crashes on Mali tablets
+	# (the crash notes all show the size already stepped down). The size changes at
+	# most one step per flight, after the flight ends (see finish()), and is saved.
+	_res_t += real_delta
+	if _res_t < 5.0:
+		return  # skip the first seconds (loading, warm-up hitches)
 	_res_acc += real_delta
 	_res_n += 1
-	_res_t += real_delta
-	if _res_t < 3.0:
+
+
+## After a flight: one resolution step down if it ran slow, up if it ran easily.
+func _settle_res() -> void:
+	if _res_n < 120:
 		return
 	var avg := _res_acc / _res_n
-	_res_acc = 0.0
-	_res_n = 0
-	_res_t = 0.0
-	if _res_wait > 0.0:
-		return
 	var i := _res_i
-	if avg > 0.021 and _res_i < RES_STEPS.size() - 1:
-		_res_block[_res_i] = 60.0
+	if avg > 0.021 and i < RES_STEPS.size() - 1:
 		i += 1
-	elif avg < 0.0175 and _res_i > 0 and _res_block.get(_res_i - 1, 0.0) <= 0.0:
+	elif avg < 0.0145 and i > 0:
 		i -= 1
 	if i != _res_i:
-		_res_i = i
-		res_factor = RES_STEPS[i]
-		world.set_res(res_factor)
-		_res_wait = 6.0
+		_apply_res(i)
+		Save.res_step = i
+		Save.save_game()
+
+
+func _apply_res(i: int) -> void:
+	_res_i = clampi(i, 0, RES_STEPS.size() - 1)
+	res_factor = RES_STEPS[_res_i]
+	world.set_res(res_factor)
 
 
 func _process(delta: float) -> void:
