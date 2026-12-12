@@ -20,7 +20,7 @@ func _ready() -> void:
 	if FileAccess.file_exists(TRACE):
 		_last_crash = FileAccess.get_file_as_string(TRACE)
 		DirAccess.remove_absolute(TRACE)
-		if not OS.has_feature("store"):
+		if not _store_look():
 			_last_crash += _last_log_errors()
 	run = Run.new()
 	add_child(run)
@@ -232,7 +232,7 @@ func go_menu() -> void:
 	var setb := UI.button("SETTINGS", "normal", 22, 70)
 	setb.pressed.connect(go_settings)
 	v.add_child(setb)
-	if not OS.has_feature("store") and _last_crash != "":
+	if not _store_look() and _last_crash != "":
 		v.add_child(UI.wrap("Last flight closed unexpectedly: " + _last_crash, 18, "body", Color("#ff9a8a")))
 
 
@@ -290,7 +290,7 @@ func go_settings() -> void:
 		var pr := UI.button("PRIVACY CHOICES", "normal", 20, 64)
 		pr.pressed.connect(Ads.show_privacy_options)
 		v.add_child(pr)
-	if not OS.has_feature("store"):
+	if not _store_look():
 		v.add_child(UI.label("Test build  |  ads: %s" % Ads.status(), 16, "body", UI.DIM))
 		var pt := UI.button("SPEED TEST (40 s)", "normal", 18, 56)
 		pt.pressed.connect(perf_test)
@@ -709,7 +709,7 @@ func _build_hud() -> void:
 	hud.heat_m.offset_top = -38
 	hud.heat_m.offset_bottom = -26
 	# test builds: frame numbers, so a screenshot shows what is slow on a phone
-	if not OS.has_feature("store"):
+	if not _store_look():
 		hud.dbg = UI.label("", 16, "body", Color(1, 1, 1, 0.85), HORIZONTAL_ALIGNMENT_LEFT)
 		hud.dbg.position = Vector2(24, 175 + (0 if Save.no_ads else _banner_room() - 40))
 		hud.dbg.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
@@ -1473,3 +1473,8 @@ func _notification(what: int) -> void:
 		if run and run.mode == "play" and run.state == "play" and not get_tree().paused:
 			_pause()
 		Save.save_game()
+
+
+## Store build (or store screenshots: STORE_LOOK=1) hides the test-build readouts.
+func _store_look() -> bool:
+	return OS.has_feature("store") or OS.get_environment("STORE_LOOK") == "1"
