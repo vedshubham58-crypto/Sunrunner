@@ -165,8 +165,31 @@ jobs:
           rm /home/runner/upload.p12
           ls -la godot/build/sunrunner.aab
 
+      # Without the SIGNING_PASSWORD secret: the same bundle signed with the debug key.
+      # Claude strips that signature and signs it with the upload key (tools/sign_aab.sh).
+      - name: Export Google Play bundle for Claude to sign
+        if: github.event_name != 'pull_request' && env.SIGNING_PASSWORD == ''
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /home/runner/debug.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: android
+        run: |
+          godot --headless --path godot --export-release "Android Store" build/sunrunner-to-sign.aab
+          ls -la godot/build/sunrunner-to-sign.aab
+
+      - name: Publish the bundle to sign
+        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch && hashFiles('godot/build/sunrunner-to-sign.aab') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp godot/build/sunrunner-to-sign.aab sunrunner-to-sign.aab
+          gh release delete store-unsigned --yes --cleanup-tag || true
+          gh release create store-unsigned sunrunner-to-sign.aab --prerelease \
+            --title "Sunrunner bundle to sign (not for upload)" \
+            --notes "Debug-signed. Version code ${GITHUB_RUN_NUMBER}, from ${GITHUB_SHA::7}."
+
       - name: Publish Google Play bundle as a download link
-        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && hashFiles('godot/build/sunrunner.aab') != ''
+        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch && hashFiles('godot/build/sunrunner.aab') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
