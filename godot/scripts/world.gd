@@ -49,8 +49,8 @@ var _sky_mat: ShaderMaterial
 var _sun: DirectionalLight3D
 var _ground_mat: StandardMaterial3D
 var _strata_mats: Array = []
-var _crystal_mat: StandardMaterial3D
-var _crystal_mat2: StandardMaterial3D
+var _crystal_mat: Material
+var _crystal_mat2: Material
 var _water_mat: ShaderMaterial
 var _water_mesh: PlaneMesh
 var _motes: CPUParticles3D
@@ -92,7 +92,8 @@ func _make_env() -> void:
 	_env.ambient_light_energy = 0.55
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_env.tonemap_exposure = 0.85
+	_env.tonemap_exposure = 0.86
+	_env.tonemap_white = 6.0
 	_env.fog_enabled = true
 	_env.fog_light_color = Color(biome.fog)
 	_env.fog_density = biome.fog_density
@@ -102,14 +103,16 @@ func _make_env() -> void:
 		_env.fog_height = 4.0
 		_env.fog_height_density = 0.035
 	_env.glow_enabled = true
-	_env.glow_intensity = 0.35
+	# bloom: bright things (sun, glints, lanes, shards) bleed soft light into the air
+	_env.glow_intensity = 0.42
 	_env.glow_strength = 1.0
-	_env.glow_bloom = 0.0
-	_env.glow_hdr_threshold = 1.3
+	_env.glow_bloom = 0.03
+	_env.glow_hdr_threshold = 1.1
+	_env.glow_hdr_scale = 1.5
 	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	_env.adjustment_enabled = true
-	_env.adjustment_contrast = 1.08
-	_env.adjustment_saturation = 1.12
+	_env.adjustment_contrast = 1.14
+	_env.adjustment_saturation = 1.1
 	var we := WorldEnvironment.new()
 	we.environment = _env
 	add_child(we)
@@ -123,8 +126,9 @@ func _make_env() -> void:
 	_sun.add_to_group("sun")
 	add_child(_sun)
 	var fill := DirectionalLight3D.new()
-	fill.light_color = Color("#7f9cff")
-	fill.light_energy = 0.35
+	# cool sky light from behind the camera: warm sun-lit edges, blue shadow sides
+	fill.light_color = Color("#5d74ff")
+	fill.light_energy = 0.5
 	fill.rotation_degrees = Vector3(-40, 160, 0)
 	add_child(fill)
 	if sea:
@@ -189,7 +193,7 @@ func set_sun(amount: float) -> void:
 	_sun.basis = Basis.looking_at(-ld, Vector3.UP)
 	_sun.light_energy = lerpf(0.5, biome.sun_energy, smoothstep(0.0, 0.5, sun_amount))
 	_sun.light_color = Color("#ff6a5a").lerp(Color(biome.sun), smoothstep(0.0, 0.6, sun_amount))
-	_env.ambient_light_energy = lerpf(0.25, 0.45, sun_amount)
+	_env.ambient_light_energy = lerpf(0.2, 0.34, sun_amount)
 	_env.fog_light_color = Color("#5a2a5a").lerp(Color(biome.fog), smoothstep(0.0, 0.7, sun_amount))
 
 
@@ -203,12 +207,17 @@ func _make_materials() -> void:
 	_ground_mat.normal_texture = _ripple_normal()
 	_ground_mat.normal_scale = 0.18
 	_ground_mat.uv1_scale = Vector3(1, 1, 1)
+	# the low sun is ahead, so crests and ripples catch a bright golden rim
+	_ground_mat.rim_enabled = true
+	_ground_mat.rim = 0.22
+	_ground_mat.rim_tint = 0.8
+	_ground_mat.metallic_specular = 0.45
 	for c in biome.strata:
 		_strata_mats.append(Geo.lit(Color(c), 0.0, 0.95))
-	_crystal_mat = Geo.lit(Color(biome.crystal), 0.3, 0.1, Color(biome.crystal_glow), 0.9)
+	_crystal_mat = _gem(Color(biome.crystal), Color(biome.crystal_glow))
 	_crystal_mat2 = _crystal_mat
 	if biome.has("crystal2"):
-		_crystal_mat2 = Geo.lit(Color(biome.crystal2), 0.3, 0.1, Color(biome.crystal2_glow), 0.9)
+		_crystal_mat2 = _gem(Color(biome.crystal2), Color(biome.crystal2_glow))
 	if sea:
 		_water_mat = ShaderMaterial.new()
 		_water_mat.shader = load("res://scripts/water.gdshader")
@@ -229,6 +238,15 @@ func _make_materials() -> void:
 	_glyph.emission_texture = _glyph_tex()
 	_glyph.emission = Color("#ffb860")
 	_glyph.emission_energy_multiplier = 1.3
+
+
+## Crystal: glassy facets with a glowing core and bright edges (fresnel).
+func _gem(col: Color, glow: Color) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://scripts/gem.gdshader")
+	m.set_shader_parameter("base", col)
+	m.set_shader_parameter("glow", glow)
+	return m
 
 
 func _ripple_normal() -> ImageTexture:
@@ -614,6 +632,9 @@ func _strata_vc() -> StandardMaterial3D:
 		_vc_mat = StandardMaterial3D.new()
 		_vc_mat.vertex_color_use_as_albedo = true
 		_vc_mat.roughness = 0.95
+		_vc_mat.rim_enabled = true  # back-lit rock edges against the low sun
+		_vc_mat.rim = 0.18
+		_vc_mat.rim_tint = 0.8
 	return _vc_mat
 
 

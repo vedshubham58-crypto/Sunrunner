@@ -103,6 +103,7 @@ func _ready() -> void:
 	cam.far = 900
 	add_child(cam)
 	cam.current = true
+	_make_speed_fx()
 	_make_looks()
 	_make_shard_mm()
 	set_ship(Save.ship)
@@ -925,6 +926,73 @@ func _camera(delta: float) -> void:
 	cam.fov = lerpf(cam.fov, 62.0 + clampf((sp - 45.0) * 0.25, 0.0, 16.0), 1.0 - exp(-3.0 * delta))
 	cam.look_at_from_position(target + shake, Vector3(_x * 0.9, FLY_Y + 0.2 + hop_y * 0.5, _z - 26.0))
 	cam.rotation.z = -clampf(_vx * 0.004, -0.1, 0.1)
+	# speed lines: thicker and brighter the faster you go (and in a Flare Dash)
+	var k := clampf((sp - 40.0) / 50.0, 0.0, 1.0)
+	_streaks.visible = k > 0.02
+	_streak_mat.albedo_color.a = 0.08 + 0.32 * k
+	_streaks.speed_scale = 0.6 + k * 1.2
+
+
+var _streaks: CPUParticles3D
+var _streak_mat: StandardMaterial3D
+var _vignette: TextureRect
+
+
+## Cinematic touches that cost almost nothing: thin light streaks rushing past the
+## camera at speed, and a soft dark vignette that frames the picture.
+func _make_speed_fx() -> void:
+	_streaks = CPUParticles3D.new()
+	_streaks.amount = 36
+	_streaks.lifetime = 0.55
+	_streaks.local_coords = true
+	_streaks.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_streaks.emission_box_extents = Vector3(9, 6, 1)
+	_streaks.position = Vector3(0, 0, -34)
+	_streaks.direction = Vector3(0, 0, 1)
+	_streaks.spread = 0.0
+	_streaks.gravity = Vector3.ZERO
+	_streaks.initial_velocity_min = 55.0
+	_streaks.initial_velocity_max = 75.0
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 0))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.35, Color(1, 1, 1, 1))
+	g.add_point(0.8, Color(1, 1, 1, 0.6))
+	_streaks.color_ramp = g
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.03, 0.03, 3.2)
+	_streak_mat = StandardMaterial3D.new()
+	_streak_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_streak_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_streak_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_streak_mat.vertex_color_use_as_albedo = true
+	_streak_mat.albedo_color = Color(1.0, 0.86, 0.66, 0.2)
+	_streak_mat.disable_fog = true
+	bm.material = _streak_mat
+	_streaks.mesh = bm
+	_streaks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_streaks.visible = false
+	cam.add_child(_streaks)
+	var cl := CanvasLayer.new()
+	cl.layer = -1
+	add_child(cl)
+	var gv := Gradient.new()
+	gv.set_color(0, Color(0, 0, 0, 0))
+	gv.set_color(1, Color(0.02, 0.0, 0.06, 0.55))
+	gv.add_point(0.55, Color(0, 0, 0, 0))
+	var t := GradientTexture2D.new()
+	t.gradient = gv
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.45)
+	t.fill_to = Vector2(1.15, 0.45)
+	t.width = 128
+	t.height = 128
+	_vignette = TextureRect.new()
+	_vignette.texture = t
+	_vignette.stretch_mode = TextureRect.STRETCH_SCALE
+	_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(_vignette)
 
 
 func _thruster_flicker() -> void:
